@@ -33,8 +33,8 @@ final mangaMetadataProvider = FutureProvider.autoDispose
       if (mangaId.startsWith('local:')) return const MangaMetadata();
       final settings = ref.watch(settingsProvider);
       final repository = ref.read(mangaRepositoryProvider);
-      // Las fuentes Mihon permiten decodificar el t��tulo del ID. As�� las
-      // APIs externas arrancan a la vez que los detalles de la extensi��n.
+      // Las fuentes Mihon permiten decodificar el título del ID. Así las
+      // APIs externas arrancan a la vez que los detalles de la extensión.
       final preview = repository.preview(mangaId);
       if (preview != null) {
         return repository.getMetadata(preview, settings);

@@ -22,6 +22,7 @@ class MangaPageResult {
     required this.total,
     this.consumed,
     this.hasMore,
+    this.nextPage,
   });
 
   final List<Manga> items;
@@ -36,6 +37,9 @@ class MangaPageResult {
   /// Se calcula con los datos reales de paginación de cada API: depender del
   /// número de elementos filtrados localmente puede repetir la última página.
   final bool? hasMore;
+
+  /// Siguiente página en las fuentes que paginan por número.
+  final int? nextPage;
 
   int get consumedCount => consumed ?? items.length;
 }

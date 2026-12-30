@@ -36,13 +36,14 @@ class ReadingProgress {
   String get key => '${manga.id}:$chapterId';
 
   ReadingProgress copyWith({
+    Manga? manga,
     int? page,
     DateTime? readAt,
     DateTime? viewedAt,
     bool clearViewedAt = false,
   }) {
     return ReadingProgress(
-      manga: manga,
+      manga: manga ?? this.manga,
       chapterId: chapterId,
       chapterNumber: chapterNumber,
       chapterTitle: chapterTitle,

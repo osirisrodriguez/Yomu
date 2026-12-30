@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -113,20 +116,12 @@ class SettingsController extends Notifier<UserSettings> {
     );
   }
 
-  Future<void> setHideSexualMinors(bool value) {
-    return update(state.copyWith(hideSexualMinors: value));
-  }
-
   Future<void> setHideAdultHistory(bool value) {
     return update(state.copyWith(hideAdultHistory: value));
   }
 
   Future<void> setChapterLanguage(String language) {
     return update(state.copyWith(chapterLanguage: language));
-  }
-
-  Future<void> setDataSaver(bool value) {
-    return update(state.copyWith(dataSaver: value));
   }
 
   Future<void> setReadingMode(ReadingMode mode) {
@@ -149,7 +144,15 @@ class SettingsController extends Notifier<UserSettings> {
 final libraryProvider = StateNotifierProvider<LibraryController, LibraryState>((
   ref,
 ) {
-  return LibraryController(ref.watch(libraryRepositoryProvider));
+  final controller = LibraryController(ref.watch(libraryRepositoryProvider));
+  // El progreso se guarda con un pequeño retraso: al salir de la app se
+  // escribe de inmediato lo que quede pendiente.
+  final listener = AppLifecycleListener(
+    onInactive: controller.flushProgress,
+    onPause: controller.flushProgress,
+  );
+  ref.onDispose(listener.dispose);
+  return controller;
 });
 
 /// `true` cuando la Biblioteca debe mostrar solo los mangas ocultos.
@@ -227,6 +230,20 @@ class LibraryState {
     );
   }
 
+  /// ID con el que la biblioteca ya guarda la obra, si la conoce.
+  String? knownIdFor(String identityKey) {
+    for (final progress in history) {
+      if (progress.manga.identityKey == identityKey) return progress.manga.id;
+    }
+    for (final progress in viewed) {
+      if (progress.manga.identityKey == identityKey) return progress.manga.id;
+    }
+    for (final manga in favorites) {
+      if (manga.identityKey == identityKey) return manga.id;
+    }
+    return null;
+  }
+
   bool isFavorite(String mangaId) =>
       favorites.any((manga) => manga.id == mangaId);
 
@@ -251,9 +268,6 @@ class LibraryState {
 
   /// Sección manual del manga, o `null` si se usa la clasificación automática.
   bool? adultSectionFor(String mangaId) => adultSections[mangaId];
-
-  bool isInAdultSection(Manga manga) =>
-      adultSections[manga.id] ?? manga.isAdultContent;
 
   bool isViewed(String mangaId) =>
       viewed.any((progress) => progress.manga.id == mangaId);
@@ -307,12 +321,106 @@ class LibraryController extends StateNotifier<LibraryState> {
 
   final LibraryRepository _repository;
 
+  /// Retraso con el que se escribe el historial al pasar páginas: guardarlo
+  /// entero en cada una puede trabar la lectura.
+  static const Duration _progressSaveDelay = Duration(seconds: 1);
+  Timer? _progressTimer;
+
+  void _scheduleProgressSave() {
+    _progressTimer ??= Timer(_progressSaveDelay, flushProgress);
+  }
+
+  /// Escribe ya el historial pendiente, si lo hay.
+  Future<void> flushProgress() async {
+    final timer = _progressTimer;
+    if (timer == null) return;
+    timer.cancel();
+    _progressTimer = null;
+    await _repository.saveHistory(state.history);
+  }
+
+  @override
+  void dispose() {
+    flushProgress();
+    super.dispose();
+  }
+
   static LibraryState _load(LibraryRepository repository) {
     final history = repository.loadHistory();
     final viewed = repository.loadViewed();
     final hiddenHistory = repository.loadHiddenHistory();
     final hiddenMangaIds = repository.loadHiddenMangaIds();
     final caughtUpMangaIds = repository.loadCaughtUpMangaIds();
+    final favorites = repository.loadFavorites();
+    final readChapters = repository.loadReadChapters();
+    final readingModes = repository.loadReadingModes();
+    final mangaTypes = repository.loadMangaTypes();
+    final adultSections = repository.loadAdultSections();
+
+    final aliases = LibraryRepository.idAliases([
+      for (final progress in history) progress.manga.id,
+      for (final progress in viewed) progress.manga.id,
+      for (final manga in favorites) manga.id,
+      ...readChapters.keys,
+      ...hiddenMangaIds,
+      ...caughtUpMangaIds,
+      ...readingModes.keys,
+      ...mangaTypes.keys,
+      ...adultSections.keys,
+    ]);
+    if (aliases.isNotEmpty) {
+      String resolve(String id) => aliases[id] ?? id;
+      List<ReadingProgress> remap(List<ReadingProgress> items) {
+        final keys = <String>{};
+        return [
+          for (final item in items)
+            item.copyWith(manga: item.manga.withId(resolve(item.manga.id))),
+        ].where((item) => keys.add(item.key)).toList();
+      }
+
+      Map<String, T> remapKeys<T>(Map<String, T> source) => {
+        for (final entry in source.entries)
+          if (aliases.containsKey(entry.key)) resolve(entry.key): entry.value,
+        // Los valores del ID vigente tienen prioridad.
+        for (final entry in source.entries)
+          if (!aliases.containsKey(entry.key)) entry.key: entry.value,
+      };
+
+      final mergedRead = <String, Set<String>>{};
+      for (final entry in readChapters.entries) {
+        mergedRead
+            .putIfAbsent(resolve(entry.key), () => <String>{})
+            .addAll(entry.value);
+      }
+      final favoriteIds = <String>{};
+      return LibraryState(
+        favorites: [
+          for (final manga in favorites) manga.withId(resolve(manga.id)),
+        ].where((manga) => favoriteIds.add(manga.id)).toList(),
+        history: remap(history),
+        viewed: remap(viewed),
+        readChapters: mergedRead,
+        hiddenHistory: {
+          for (final key in hiddenHistory)
+            // Los IDs de Mihon no contienen ':', el separador de la clave.
+            if (key.startsWith('mihon.') && key.contains(':'))
+              '${resolve(key.substring(0, key.indexOf(':')))}'
+                  '${key.substring(key.indexOf(':'))}'
+            else
+              key,
+        },
+        hiddenMangaIds: {
+          ...hiddenMangaIds.map(resolve),
+          for (final progress in [...history, ...viewed])
+            if (hiddenHistory.contains(progress.key))
+              resolve(progress.manga.id),
+        },
+        caughtUpMangaIds: caughtUpMangaIds.map(resolve).toSet(),
+        readingModes: remapKeys(readingModes),
+        mangaTypes: remapKeys(mangaTypes),
+        adultSections: remapKeys(adultSections),
+      );
+    }
     // Compatibilidad con versiones anteriores, que sólo guardaban las claves
     // de cada capítulo oculto.
     for (final progress in [...history, ...viewed]) {
@@ -321,16 +429,16 @@ class LibraryController extends StateNotifier<LibraryState> {
       }
     }
     return LibraryState(
-      favorites: repository.loadFavorites(),
+      favorites: favorites,
       history: history,
       viewed: viewed,
-      readChapters: repository.loadReadChapters(),
+      readChapters: readChapters,
       hiddenHistory: hiddenHistory,
       hiddenMangaIds: hiddenMangaIds,
       caughtUpMangaIds: caughtUpMangaIds,
-      readingModes: repository.loadReadingModes(),
-      mangaTypes: repository.loadMangaTypes(),
-      adultSections: repository.loadAdultSections(),
+      readingModes: readingModes,
+      mangaTypes: mangaTypes,
+      adultSections: adultSections,
     );
   }
 
@@ -386,7 +494,10 @@ class LibraryController extends StateNotifier<LibraryState> {
       ...state.history.where((item) => item.key != progress.key),
     ].take(200).toList();
 
-    final read = _withReadChapter(state.readChapters, manga.id, chapter.id);
+    final readChanged = !state.readFor(manga.id).contains(chapter.id);
+    final read = readChanged
+        ? _withReadChapter(state.readChapters, manga.id, chapter.id)
+        : state.readChapters;
     // Volver a leer un manga lo devuelve al historial y lo saca de vistos.
     final viewed = state.viewed
         .where((item) => item.manga.id != manga.id)
@@ -416,8 +527,8 @@ class LibraryController extends StateNotifier<LibraryState> {
       hiddenHistory: hiddenHistory,
       caughtUpMangaIds: caughtUp,
     );
-    await _repository.saveHistory(history);
-    await _repository.saveReadChapters(read);
+    _scheduleProgressSave();
+    if (readChanged) await _repository.saveReadChapters(read);
     if (viewedChanged) await _repository.saveViewed(viewed);
     if (hiddenChanged) await _repository.saveHiddenHistory(hiddenHistory);
     if (caughtUpChanged) {
@@ -426,6 +537,7 @@ class LibraryController extends StateNotifier<LibraryState> {
   }
 
   Future<void> markChapterRead(String mangaId, String chapterId) async {
+    if (state.readFor(mangaId).contains(chapterId)) return;
     final read = _withReadChapter(state.readChapters, mangaId, chapterId);
     state = state.copyWith(readChapters: read);
     await _repository.saveReadChapters(read);
@@ -532,9 +644,17 @@ class LibraryController extends StateNotifier<LibraryState> {
   Future<void> toggleHistoryHidden(String key) async {
     final hidden = {...state.hiddenHistory};
     if (!hidden.remove(key)) hidden.add(key);
-    final mangaId = key.contains(':') ? key.substring(0, key.indexOf(':')) : '';
+    // Los IDs locales contienen ':', así que el manga se busca por su clave en
+    // lugar de recortar el texto.
+    String? mangaId;
+    for (final progress in [...state.history, ...state.viewed]) {
+      if (progress.key == key) {
+        mangaId = progress.manga.id;
+        break;
+      }
+    }
     final hiddenMangaIds = {...state.hiddenMangaIds};
-    if (mangaId.isNotEmpty &&
+    if (mangaId != null &&
         !hidden.any((item) => item.startsWith('$mangaId:'))) {
       hiddenMangaIds.remove(mangaId);
     }
@@ -674,7 +794,10 @@ final mihonRepositoryApiProvider = Provider<MihonRepositoryApi>((ref) {
 });
 
 final mihonSourceProvider = Provider<MihonSource>((ref) {
-  return MihonSource(ref.watch(mihonHostProvider));
+  return MihonSource(
+    ref.watch(mihonHostProvider),
+    knownId: (key) => ref.read(libraryProvider).knownIdFor(key),
+  );
 });
 
 final mihonExtensionsProvider =

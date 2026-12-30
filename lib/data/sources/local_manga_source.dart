@@ -73,10 +73,7 @@ class LocalMangaSource implements MangaSource {
   }
 
   @override
-  Future<List<MangaPage>> getPages(
-    String chapterId, {
-    required bool dataSaver,
-  }) async {
+  Future<List<MangaPage>> getPages(String chapterId) async {
     final record = await _store.findByChapter(chapterId);
     final chapter = record?.chapterById(chapterId);
     if (record == null || chapter == null) {

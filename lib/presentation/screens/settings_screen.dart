@@ -57,15 +57,6 @@ class SettingsScreen extends ConsumerWidget {
                   if (value != null) controller.setChapterLanguage(value);
                 },
               ),
-              SwitchListTile(
-                title: const Text('Ahorro de datos'),
-                subtitle: const Text(
-                  'Solicita imágenes de menor calidad cuando la extensión lo '
-                  'permite.',
-                ),
-                value: settings.dataSaver,
-                onChanged: controller.setDataSaver,
-              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                 child: Column(

@@ -94,8 +94,7 @@ class AppConstants {
     'fr': 'Francés',
   };
 
-  /// Etiquetas que MangaDex usa para marcar contenido sexual con menores.
-  /// Se excluyen cuando el ajuste correspondiente está activo.
+  /// Etiquetas que marcan contenido sexual con menores. Se bloquean siempre.
   static const List<String> minorSexualTagNames = [
     'loli',
     'shota',

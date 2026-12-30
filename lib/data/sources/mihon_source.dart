@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import '../../core/constants/app_constants.dart';
 import '../../core/utils/api_exception.dart';
 import '../../core/utils/json_utils.dart';
 import '../../domain/models/manga_search_query.dart';
@@ -17,11 +16,16 @@ import 'mihon_host.dart';
 /// El host nativo mantiene las instancias de las extensiones y devuelve JSON
 /// ya normalizado; aquí sólo se adapta al modelo de Yomu.
 class MihonSource implements MangaSource {
-  MihonSource(this._host);
+  MihonSource(this._host, {this.knownId});
 
   final MihonHost _host;
 
-  /// Los resultados de b��squeda de muchas extensiones llegan sin gǸneros.
+  /// ID con el que la biblioteca ya guarda una obra. Los IDs de las extensiones
+  /// cambian cuando la fuente edita la portada o la descripción; reutilizar el
+  /// conocido conserva el historial y los capítulos leídos.
+  final String? Function(String identityKey)? knownId;
+
+  /// Los resultados de búsqueda de muchas extensiones llegan sin géneros.
   /// Se cachean los detalles ya consultados para no repetir peticiones al
   /// paginar o refrescar.
   final Map<String, Future<Manga?>> _genreCache = {};
@@ -44,8 +48,6 @@ class MihonSource implements MangaSource {
     _genreCache.clear();
   }
 
-  /// Completa los gǸneros de un resultado de b��squeda cuando la extensi��n
-  /// no los incluy��. Devuelve `null` si no se pudo consultar.
   @override
   Manga? preview(String mangaId) {
     if (!mangaId.startsWith('mihon.')) return null;
@@ -74,6 +76,8 @@ class MihonSource implements MangaSource {
     }
   }
 
+  /// Completa los géneros de un resultado de búsqueda cuando la extensión no
+  /// los incluyó. Devuelve `null` si no se pudo consultar.
   Future<Manga?> enrichGenres(Manga manga) {
     if (manga.tags.isNotEmpty) return Future.value(manga);
     final cached = _genreCache[manga.id];
@@ -110,9 +114,8 @@ class MihonSource implements MangaSource {
       throw ApiException('Selecciona una fuente de extensión para buscar.');
     }
 
-    final page = query.limit <= 0 ? 1 : (query.offset ~/ query.limit) + 1;
     final allowed = query.contentRatings.toSet();
-    var currentPage = page;
+    var currentPage = query.page ?? 1;
     var consumed = 0;
     var items = <Manga>[];
     MihonSearchPage? lastPage;
@@ -128,7 +131,7 @@ class MihonSource implements MangaSource {
       lastPage = result;
       consumed += result.items.length;
       items = result.items
-          .map(_mangaFromMap)
+          .map((json) => _mangaFromMap(json, reuseKnownId: true))
           .where(
             (manga) =>
                 (allowed.isEmpty || allowed.contains(manga.contentRating)) &&
@@ -136,14 +139,14 @@ class MihonSource implements MangaSource {
                     (query.hentaiOnly
                         ? manga.isAdultContent
                         : !manga.isAdultContent)) &&
-                !(query.hideSexualMinors && _isMinorSexual(manga)),
+                !manga.hasBlockedTag,
           )
           .toList(growable: false);
 
       // Las fuentes no conocen la etiqueta Hentai como filtro remoto. Si una
       // página completa se descarta, seguimos avanzando para no mostrar un
       // vacío falso al usuario.
-      if (items.isNotEmpty || !result.hasMore) break;
+      if (items.isNotEmpty || !result.hasMore || attempt == 3) break;
       currentPage++;
     }
 
@@ -152,6 +155,7 @@ class MihonSource implements MangaSource {
       total: lastPage?.total ?? 0,
       consumed: consumed,
       hasMore: lastPage?.hasMore ?? false,
+      nextPage: currentPage + 1,
     );
   }
 
@@ -166,6 +170,10 @@ class MihonSource implements MangaSource {
       throw ApiException('La extensión no devolvió datos del manga.');
     }
     final manga = _mangaFromMap(json);
+    // Muchas fuentes sólo envían las etiquetas en el detalle.
+    if (manga.hasBlockedTag) {
+      throw ApiException('Este contenido está bloqueado en Yomu.');
+    }
     final allowed = contentRatings.isEmpty
         ? const {'safe'}
         : contentRatings.toSet();
@@ -206,10 +214,7 @@ class MihonSource implements MangaSource {
   }
 
   @override
-  Future<List<MangaPage>> getPages(
-    String chapterId, {
-    required bool dataSaver,
-  }) async {
+  Future<List<MangaPage>> getPages(String chapterId) async {
     final rawPages = await _host.getPages(chapterId);
     final pages = <MangaPage>[];
     for (final raw in rawPages) {
@@ -231,7 +236,11 @@ class MihonSource implements MangaSource {
     return pages;
   }
 
-  Manga _mangaFromMap(Map<String, dynamic> json) {
+  Manga _mangaFromMap(Map<String, dynamic> json, {bool reuseKnownId = false}) {
+    final rawId = asString(json['id']);
+    final savedId = reuseKnownId
+        ? knownId?.call(Manga.identityKeyOf(rawId))
+        : null;
     final tags = asList(json['tags'])
         .map((item) {
           final tag = asMap(item);
@@ -245,7 +254,7 @@ class MihonSource implements MangaSource {
 
     final cover = asString(json['coverUrl']);
     return Manga(
-      id: asString(json['id']),
+      id: savedId ?? rawId,
       title: asString(json['title'], 'Sin título'),
       altTitles: asList(json['altTitles']).map((e) => e.toString()).toList(),
       description: asString(json['description']),
@@ -263,13 +272,6 @@ class MihonSource implements MangaSource {
       coverHeaders: asMap(json['coverHeaders'])
           .map((key, value) => MapEntry(key, asString(value))),
     );
-  }
-
-  bool _isMinorSexual(Manga manga) {
-    return manga.tags.any((tag) {
-      final normalized = tag.name.toLowerCase().trim();
-      return AppConstants.minorSexualTagNames.any(normalized.contains);
-    });
   }
 
   Chapter _chapterFromMap(

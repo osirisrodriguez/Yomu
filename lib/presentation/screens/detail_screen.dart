@@ -50,8 +50,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
   @override
   Widget build(BuildContext context) {
     final mangaValue = ref.watch(mangaProvider(widget.mangaId));
-    // Se observa aqu�� para que los metadatos empiecen en paralelo con los
-    // detalles de la extensi��n, sin esperar a que esta termine.
+    // Se observa aquí para que los metadatos empiecen en paralelo con los
+    // detalles de la extensión, sin esperar a que esta termine.
     final metadataValue = ref.watch(mangaMetadataProvider(widget.mangaId));
 
     return mangaValue.when(
@@ -106,7 +106,6 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
           sourceId: sourceKey,
           contentRatings: settings.effectiveContentRatings,
           limit: 12,
-          hideSexualMinors: settings.hideSexualMinors,
         ),
       );
       final match = _bestTitleMatch(page.items, title);
@@ -138,7 +137,6 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                 sourceId: sourceKey,
                 contentRatings: settings.effectiveContentRatings,
                 limit: 12,
-                hideSexualMinors: settings.hideSexualMinors,
               ),
             );
         final match = _bestTitleMatch(page.items, recommendation.title);

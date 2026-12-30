@@ -11,9 +11,9 @@ class MangaSearchQuery {
     this.orderDirection = 'desc',
     this.limit = 20,
     this.offset = 0,
+    this.page,
     this.language = 'es',
     this.sourceId = '',
-    this.hideSexualMinors = true,
     this.hentaiOnly = false,
     this.includeAll = false,
     this.extensionFilters = const [],
@@ -29,9 +29,12 @@ class MangaSearchQuery {
   final String orderDirection;
   final int limit;
   final int offset;
+
+  /// Página pedida a las fuentes que paginan por número. Cada extensión decide
+  /// cuántos resultados trae, así que no puede deducirse de [offset].
+  final int? page;
   final String language;
   final String sourceId;
-  final bool hideSexualMinors;
 
   /// En la sección +18 sólo se conservan mangas con la etiqueta Hentai.
   final bool hentaiOnly;
@@ -55,9 +58,9 @@ class MangaSearchQuery {
     String? orderDirection,
     int? limit,
     int? offset,
+    int? page,
     String? language,
     String? sourceId,
-    bool? hideSexualMinors,
     bool? hentaiOnly,
     bool? includeAll,
     List<Map<String, dynamic>>? extensionFilters,
@@ -77,9 +80,9 @@ class MangaSearchQuery {
       orderDirection: orderDirection ?? this.orderDirection,
       limit: limit ?? this.limit,
       offset: offset ?? this.offset,
+      page: page ?? this.page,
       language: language ?? this.language,
       sourceId: sourceId ?? this.sourceId,
-      hideSexualMinors: hideSexualMinors ?? this.hideSexualMinors,
       hentaiOnly: hentaiOnly ?? this.hentaiOnly,
       includeAll: includeAll ?? this.includeAll,
       extensionFilters: extensionFilters ?? this.extensionFilters,

@@ -27,5 +27,5 @@ abstract class MangaSource {
     required String language,
   });
 
-  Future<List<MangaPage>> getPages(String chapterId, {required bool dataSaver});
+  Future<List<MangaPage>> getPages(String chapterId);
 }

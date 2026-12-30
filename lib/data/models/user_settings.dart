@@ -16,10 +16,8 @@ class UserSettings {
     this.ageGateShown = false,
     this.adultSectionUnlocked = false,
     this.enabledRatings = const {'safe', 'suggestive'},
-    this.hideSexualMinors = true,
     this.hideAdultHistory = false,
     this.chapterLanguage = 'es',
-    this.dataSaver = false,
     this.readingMode = ReadingMode.vertical,
     this.chaptersAscending = true,
     this.autoNextChapter = true,
@@ -33,14 +31,10 @@ class UserSettings {
   final bool adultSectionUnlocked;
   final Set<String> enabledRatings;
 
-  /// Excluye etiquetas de contenido sexual con menores marcadas por MangaDex.
-  final bool hideSexualMinors;
-
   /// Modo privacidad del historial: oculta los elementos marcados
   /// manualmente. Al desactivarlo se pueden volver a ver.
   final bool hideAdultHistory;
   final String chapterLanguage;
-  final bool dataSaver;
   final ReadingMode readingMode;
 
   /// Coloca primero los capítulos con número menor.
@@ -102,10 +96,8 @@ class UserSettings {
     bool? ageGateShown,
     bool? adultSectionUnlocked,
     Set<String>? enabledRatings,
-    bool? hideSexualMinors,
     bool? hideAdultHistory,
     String? chapterLanguage,
-    bool? dataSaver,
     ReadingMode? readingMode,
     bool? chaptersAscending,
     bool? autoNextChapter,
@@ -116,10 +108,8 @@ class UserSettings {
       ageGateShown: ageGateShown ?? this.ageGateShown,
       adultSectionUnlocked: adultSectionUnlocked ?? this.adultSectionUnlocked,
       enabledRatings: enabledRatings ?? this.enabledRatings,
-      hideSexualMinors: hideSexualMinors ?? this.hideSexualMinors,
       hideAdultHistory: hideAdultHistory ?? this.hideAdultHistory,
       chapterLanguage: chapterLanguage ?? this.chapterLanguage,
-      dataSaver: dataSaver ?? this.dataSaver,
       readingMode: readingMode ?? this.readingMode,
       chaptersAscending: chaptersAscending ?? this.chaptersAscending,
       autoNextChapter: autoNextChapter ?? this.autoNextChapter,
@@ -132,10 +122,8 @@ class UserSettings {
     'ageGateShown': ageGateShown,
     'adultSectionUnlocked': adultSectionUnlocked,
     'enabledRatings': enabledRatings.toList(),
-    'hideSexualMinors': hideSexualMinors,
     'hideAdultHistory': hideAdultHistory,
     'chapterLanguage': chapterLanguage,
-    'dataSaver': dataSaver,
     'readingMode': readingMode.name,
     'chaptersAscending': chaptersAscending,
     'autoNextChapter': autoNextChapter,
@@ -156,13 +144,11 @@ class UserSettings {
       adultSectionUnlocked:
           ageConfirmed && json['adultSectionUnlocked'] == true,
       enabledRatings: ratings.isEmpty ? const {'safe'} : ratings,
-      hideSexualMinors: json['hideSexualMinors'] != false,
       hideAdultHistory: json['hideAdultHistory'] == true,
       chapterLanguage:
           AppConstants.chapterLanguages.contains(json['chapterLanguage'])
           ? json['chapterLanguage'].toString()
           : 'es',
-      dataSaver: json['dataSaver'] == true,
       readingMode: ReadingMode.values.firstWhere(
         (mode) => mode.name == json['readingMode'],
         orElse: () => ReadingMode.vertical,

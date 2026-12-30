@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
@@ -26,21 +27,72 @@ class LocalImportSummary {
   final int bytes;
 }
 
+const Set<String> _imageExtensions = {
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.gif',
+  '.bmp',
+  '.wbmp',
+  '.jfif',
+};
+
+String _fileUri(String path) => Uri.file(path).toString();
+
+String _sanitize(String value) {
+  final cleaned = value.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
+  return cleaned.isEmpty ? 'imagen' : cleaned;
+}
+
+/// Descomprime fuera del hilo de la interfaz para no congelarla.
+Future<List<String>> _extractInBackground(String archive, String target) =>
+    Isolate.run(() => _extractArchive(archive, target));
+
+Future<List<String>> _extractArchive(
+  String archivePath,
+  String targetPath,
+) async {
+  final target = Directory(targetPath);
+  final pages = <String>[];
+  final input = InputFileStream(archivePath);
+  try {
+    final decoded = ZipDecoder().decodeBuffer(input);
+    var index = 0;
+    for (final file in decoded.files) {
+      if (!file.isFile) continue;
+      final name = file.name.replaceAll('\\', '/');
+      final extension = p.extension(name).toLowerCase();
+      if (!_imageExtensions.contains(extension)) continue;
+      if (!await target.exists()) {
+        await target.create(recursive: true);
+      }
+      final output = File(
+        p.join(
+          target.path,
+          '${index.toString().padLeft(4, '0')}_${_sanitize(p.basename(name))}',
+        ),
+      );
+      final content = file.content;
+      if (content is List<int>) {
+        await output.writeAsBytes(content);
+        pages.add(_fileUri(output.path));
+        index += 1;
+      }
+    }
+  } catch (_) {
+    // Un CBZ corrupto se ignora: sus imágenes no se añaden al capítulo.
+  } finally {
+    await input.close();
+  }
+  return pages;
+}
+
 /// Índice persistente de mangas importados y escáner de carpetas/CBZ.
 class LocalLibraryStore {
   LocalLibraryStore(this._host);
 
   static const int _indexVersion = 1;
-  static const Set<String> _imageExtensions = {
-    '.jpg',
-    '.jpeg',
-    '.png',
-    '.webp',
-    '.gif',
-    '.bmp',
-    '.wbmp',
-    '.jfif',
-  };
   static const Set<String> _archiveExtensions = {'.cbz', '.zip'};
 
   final LocalImportHost _host;
@@ -198,8 +250,9 @@ class LocalLibraryStore {
       'items': _items.map((item) => item.toJson()).toList(),
     };
     final temporary = File('${file.path}.tmp');
-    await temporary.writeAsString(jsonEncode(data));
-    if (await file.exists()) await file.delete();
+    await temporary.writeAsString(jsonEncode(data), flush: true);
+    // `rename` sustituye el índice de forma atómica: borrarlo antes dejaría la
+    // biblioteca vacía si la app se cierra justo en ese momento.
     await temporary.rename(file.path);
   }
 
@@ -286,7 +339,7 @@ class LocalLibraryStore {
       if (await target.exists()) {
         await _deleteDirectory(target.path);
       }
-      final pages = await _extractArchive(archive, target);
+      final pages = await _extractInBackground(archive.path, target.path);
       if (pages.isEmpty) {
         await _deleteDirectory(target.path);
         continue;
@@ -475,41 +528,6 @@ class LocalLibraryStore {
     return false;
   }
 
-  Future<List<String>> _extractArchive(File archive, Directory target) async {
-    final pages = <String>[];
-    final input = InputFileStream(archive.path);
-    try {
-      final decoded = ZipDecoder().decodeBuffer(input);
-      var index = 0;
-      for (final file in decoded.files) {
-        if (!file.isFile) continue;
-        final name = file.name.replaceAll('\\', '/');
-        final extension = p.extension(name).toLowerCase();
-        if (!_imageExtensions.contains(extension)) continue;
-        if (!await target.exists()) {
-          await target.create(recursive: true);
-        }
-        final output = File(
-          p.join(
-            target.path,
-            '${index.toString().padLeft(4, '0')}_${_sanitize(p.basename(name))}',
-          ),
-        );
-        final content = file.content;
-        if (content is List<int>) {
-          await output.writeAsBytes(content);
-          pages.add(_fileUri(output.path));
-          index += 1;
-        }
-      }
-    } catch (_) {
-      // Un CBZ corrupto se ignora: sus imágenes no se añaden al capítulo.
-    } finally {
-      await input.close();
-    }
-    return pages;
-  }
-
   Future<int> _sizeOfChapters(List<LocalChapterRecord> chapters) async {
     var total = 0;
     for (final chapter in chapters) {
@@ -556,13 +574,6 @@ class LocalLibraryStore {
     if (match == null) return null;
     return match.group(1)!.replaceAll(',', '.');
   }
-
-  String _sanitize(String value) {
-    final cleaned = value.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
-    return cleaned.isEmpty ? 'imagen' : cleaned;
-  }
-
-  String _fileUri(String path) => Uri.file(path).toString();
 
   int _naturalCompare(String a, String b) {
     final left = _chunks(a.toLowerCase());

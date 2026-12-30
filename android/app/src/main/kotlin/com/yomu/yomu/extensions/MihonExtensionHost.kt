@@ -42,6 +42,26 @@ import java.util.concurrent.TimeUnit
 class MihonExtensionHost(private val context: Context) {
 
     private val directory = File(context.filesDir, "mihon_extensions").apply { mkdirs() }
+
+    /** Los APK sin validar viven aparte para que nunca se listen como instalados. */
+    private val staging = File(context.cacheDir, "mihon_staging").apply {
+        deleteRecursively()
+        mkdirs()
+    }
+
+    init {
+        // Restos de instalaciones interrumpidas en versiones anteriores.
+        directory.listFiles { file ->
+            file.name == "incoming.apk" ||
+                (file.name.startsWith("extension-") && file.extension == "apk")
+        }?.forEach { it.delete() }
+        // Una actualización cortada a medias se deshace con su copia.
+        directory.listFiles { file -> file.extension == "bak" }?.forEach { backup ->
+            val original = File(directory, backup.nameWithoutExtension)
+            if (original.exists()) backup.delete() else backup.renameTo(original)
+        }
+    }
+
     private val downloadClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
@@ -70,10 +90,15 @@ class MihonExtensionHost(private val context: Context) {
     private data class SourceRef(val extension: InstalledExtension, val source: Source)
 
     fun install(uri: Uri): List<Map<String, Any?>> {
-        val incoming = File(directory, "incoming.apk")
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            incoming.outputStream().use { output -> input.copyTo(output) }
-        } ?: throw IllegalArgumentException("No se pudo leer el archivo seleccionado.")
+        val incoming = File.createTempFile("extension-", ".apk", staging)
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                incoming.outputStream().use { output -> copyLimited(input, output) }
+            } ?: throw IllegalArgumentException("No se pudo leer el archivo seleccionado.")
+        } catch (error: Throwable) {
+            incoming.delete()
+            throw error
+        }
         return installApk(incoming)
     }
 
@@ -81,7 +106,7 @@ class MihonExtensionHost(private val context: Context) {
         require(url.startsWith("https://")) {
             "La URL de la extensión no es válida."
         }
-        val incoming = File.createTempFile("extension-", ".apk", directory)
+        val incoming = File.createTempFile("extension-", ".apk", staging)
         try {
             val request = Request.Builder()
                 .url(url)
@@ -110,30 +135,88 @@ class MihonExtensionHost(private val context: Context) {
         return installApk(incoming)
     }
 
+    /**
+     * Valida el APK antes de tocar el instalado: si no carga, o si lo firma otro
+     * autor, la extensión que ya funcionaba se conserva intacta.
+     */
     private fun installApk(incoming: File): List<Map<String, Any?>> {
-        val packageInfo = archivePackageInfo(incoming.absolutePath)
-            ?: run {
-                incoming.delete()
-                throw IllegalArgumentException("El archivo no es un APK válido.")
+        try {
+            val packageInfo = archivePackageInfo(incoming.absolutePath)
+                ?: throw IllegalArgumentException("El archivo no es un APK válido.")
+            val pkgName = packageInfo.packageName
+            val candidate = readExtension(incoming, pkgName)
+            candidate.error?.let {
+                throw IllegalArgumentException("La extensión no se pudo cargar. $it")
             }
 
-        val target = File(directory, "${packageInfo.packageName}.apk")
-        if (incoming.absolutePath != target.absolutePath) {
-            if (target.exists()) target.delete()
-            if (!incoming.renameTo(target)) {
-                incoming.copyTo(target, overwrite = true)
-                incoming.delete()
-            }
-        }
-        markReadOnly(target)
+            synchronized(lock) {
+                val target = File(directory, "$pkgName.apk")
+                requireSameSigner(target, incoming)
 
-        synchronized(lock) {
-            extensions.remove(packageInfo.packageName)
-            removeSourcesOf(packageInfo.packageName)
-            loadOne(target, packageInfo.packageName)
-            val installed = extensions[packageInfo.packageName]
-            return installed?.let { listOf(it.toMap()) } ?: listOf()
+                val backup = File(directory, "$pkgName.apk.bak")
+                backup.delete()
+                if (target.exists() && !target.renameTo(backup)) {
+                    throw IOException("No se pudo preparar la actualización.")
+                }
+                val installed = try {
+                    if (!incoming.renameTo(target)) incoming.copyTo(target, overwrite = true)
+                    readExtension(target, pkgName).also { extension ->
+                        extension.error?.let { throw IOException(it) }
+                    }
+                } catch (error: Throwable) {
+                    target.delete()
+                    if (backup.exists()) backup.renameTo(target)
+                    throw error
+                }
+                backup.delete()
+
+                removeSourcesOf(pkgName)
+                register(installed)
+                return listOf(installed.toMap())
+            }
+        } finally {
+            incoming.delete()
         }
+    }
+
+    /** Impide que un APK de otro autor sustituya a una extensión instalada. */
+    private fun requireSameSigner(current: File, incoming: File) {
+        if (!current.exists()) return
+        val known = signersOf(current)
+        val offered = signersOf(incoming)
+        // Sin firma legible en la copia instalada no hay con qué comparar.
+        if (known.isEmpty()) return
+        if (known.intersect(offered).isEmpty()) {
+            throw SecurityException(
+                "La firma no coincide con la extensión instalada. " +
+                    "Si confías en el nuevo archivo, elimina antes la anterior.",
+            )
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signersOf(file: File): Set<String> = try {
+        val manager = context.packageManager
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            manager.getPackageArchiveInfo(
+                file.absolutePath,
+                PackageManager.GET_SIGNING_CERTIFICATES,
+            )?.signingInfo?.let { info ->
+                if (info.hasMultipleSigners()) {
+                    info.apkContentsSigners
+                } else {
+                    info.signingCertificateHistory
+                }
+            }
+        } else {
+            manager.getPackageArchiveInfo(
+                file.absolutePath,
+                PackageManager.GET_SIGNATURES,
+            )?.signatures
+        }
+        signatures.orEmpty().filterNotNull().map { it.toCharsString() }.toSet()
+    } catch (_: Throwable) {
+        emptySet()
     }
 
     private fun copyLimited(input: InputStream, output: OutputStream) {
@@ -514,7 +597,7 @@ class MihonExtensionHost(private val context: Context) {
         sourcesById.clear()
         directory.listFiles { file -> file.isFile && file.extension == "apk" }
             ?.sortedBy { it.name }
-            ?.forEach { loadOne(it, it.nameWithoutExtension) }
+            ?.forEach { register(readExtension(it, it.nameWithoutExtension)) }
         loadedSignature = signature
     }
 
@@ -533,11 +616,16 @@ class MihonExtensionHost(private val context: Context) {
         }
     }
 
-    private fun loadOne(file: File, fallbackPkgName: String) {
+    private fun register(extension: InstalledExtension) {
+        extensions[extension.pkgName] = extension
+        extension.sources.forEach { sourcesById[it.id] = SourceRef(extension, it) }
+    }
+
+    private fun readExtension(file: File, fallbackPkgName: String): InstalledExtension {
         val packageInfo = archivePackageInfo(file.absolutePath)
         val pkgName = packageInfo?.packageName ?: fallbackPkgName
         if (packageInfo == null) {
-            extensions[pkgName] = InstalledExtension(
+            return InstalledExtension(
                 pkgName = pkgName,
                 name = pkgName,
                 versionName = "",
@@ -545,10 +633,9 @@ class MihonExtensionHost(private val context: Context) {
                 sources = emptyList(),
                 error = "APK inválido o corrupto.",
             )
-            return
         }
 
-        try {
+        return try {
             val appInfo = packageInfo.applicationInfo
                 ?: throw IllegalStateException("El APK no tiene ApplicationInfo.")
             if (appInfo.sourceDir == null) appInfo.sourceDir = file.absolutePath
@@ -584,7 +671,7 @@ class MihonExtensionHost(private val context: Context) {
                 ?: metaData.getString("tachiyomi.extension.name")
                 ?: pkgName
 
-            val extension = InstalledExtension(
+            InstalledExtension(
                 pkgName = pkgName,
                 name = name,
                 versionName = packageInfo.versionName.orEmpty(),
@@ -592,10 +679,8 @@ class MihonExtensionHost(private val context: Context) {
                 sources = sources,
                 nsfw = metaData.isNsfw(),
             )
-            extensions[pkgName] = extension
-            sources.forEach { sourcesById[it.id] = SourceRef(extension, it) }
         } catch (error: Throwable) {
-            extensions[pkgName] = InstalledExtension(
+            InstalledExtension(
                 pkgName = pkgName,
                 name = packageInfo.applicationInfo?.nonLocalizedLabel?.toString() ?: pkgName,
                 versionName = packageInfo.versionName.orEmpty(),
@@ -869,12 +954,12 @@ class MihonExtensionHost(private val context: Context) {
         val manga = SManga.create()
         manga.url = json.optString("u")
         manga.title = json.optString("t")
-        manga.thumbnail_url = json.optString("i").takeIf { it.isNotBlank() }
-        manga.author = json.optString("a").takeIf { it.isNotBlank() }
-        manga.artist = json.optString("ar").takeIf { it.isNotBlank() }
-        manga.description = json.optString("d").takeIf { it.isNotBlank() }
+        manga.thumbnail_url = json.textOrNull("i")
+        manga.author = json.textOrNull("a")
+        manga.artist = json.textOrNull("ar")
+        manga.description = json.textOrNull("d")
         manga.status = json.optInt("s", SManga.UNKNOWN)
-        manga.language = json.optString("l").takeIf { it.isNotBlank() }
+        manga.language = json.textOrNull("l")
         manga.contentRating = when (json.optInt("cr", 0)) {
             1 -> SManga.ContentRating.SUGGESTIVE
             2 -> SManga.ContentRating.ADULT
@@ -897,9 +982,9 @@ class MihonExtensionHost(private val context: Context) {
         val chapter = SChapter.create()
         chapter.url = json.optString("u")
         chapter.name = json.optString("n")
-        chapter.number = json.optString("num").takeIf { it.isNotBlank() }
+        chapter.number = json.textOrNull("num")
         chapter.chapter_number = json.optDouble("cn", -1.0).toFloat()
-        chapter.volume = json.optString("v").takeIf { it.isNotBlank() }
+        chapter.volume = json.textOrNull("v")
         chapter.memo = parseJsonObject(json.optString("cm"))
         return DecodedChapter(sourceId, chapter)
     }
@@ -929,6 +1014,10 @@ class MihonExtensionHost(private val context: Context) {
         SManga.ContentRating.SAFE -> "safe"
     }
 
+    /** `optString` convierte un `null` de JSON en el texto "null". */
+    private fun JSONObject.textOrNull(key: String): String? =
+        if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
+
     private fun JSONArray?.toStringList(): List<String> {
         if (this == null) return emptyList()
         return (0 until length()).map { optString(it) }.filter { it.isNotBlank() }
@@ -951,7 +1040,8 @@ class MihonExtensionHost(private val context: Context) {
             ?: JsonObject(emptyMap())
     }
 
-    private fun decode(value: String): String {        val padded = when (value.length % 4) {
+    private fun decode(value: String): String {
+        val padded = when (value.length % 4) {
             2 -> "$value=="
             3 -> "$value="
             else -> value

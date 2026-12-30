@@ -34,10 +34,8 @@ class MangaRepository {
     language: language,
   );
 
-  Future<List<MangaPage>> getPages(
-    String chapterId, {
-    required bool dataSaver,
-  }) => source.getPages(chapterId, dataSaver: dataSaver);
+  Future<List<MangaPage>> getPages(String chapterId) =>
+      source.getPages(chapterId);
 
   Future<MangaMetadata> getMetadata(Manga manga, UserSettings settings) =>
       metadata.enrich(

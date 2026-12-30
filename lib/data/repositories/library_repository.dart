@@ -214,6 +214,20 @@ class LibraryRepository {
     );
   }
 
+  /// Unifica los IDs distintos que una misma obra acumuló con el tiempo.
+  ///
+  /// Devuelve, para cada ID sustituido, el que debe usarse. Tiene prioridad el
+  /// de la lectura más reciente.
+  static Map<String, String> idAliases(Iterable<String> idsByPriority) {
+    final canonical = <String, String>{};
+    final aliases = <String, String>{};
+    for (final id in idsByPriority) {
+      final known = canonical.putIfAbsent(Manga.identityKeyOf(id), () => id);
+      if (known != id) aliases[id] = known;
+    }
+    return aliases;
+  }
+
   Manga? _decodeManga(String raw) {
     try {
       return Manga.fromStorageJson(jsonDecode(raw) as Map<String, dynamic>);

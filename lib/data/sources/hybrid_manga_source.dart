@@ -59,12 +59,9 @@ class HybridMangaSource implements MangaSource {
   }
 
   @override
-  Future<List<MangaPage>> getPages(
-    String chapterId, {
-    required bool dataSaver,
-  }) {
+  Future<List<MangaPage>> getPages(String chapterId) {
     return _isLocal(chapterId)
-        ? local.getPages(chapterId, dataSaver: dataSaver)
-        : mihon.getPages(chapterId, dataSaver: dataSaver);
+        ? local.getPages(chapterId)
+        : mihon.getPages(chapterId);
   }
 }

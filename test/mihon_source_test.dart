@@ -121,7 +121,7 @@ void main() {
         ),
       );
 
-      final pages = await source.getPages('mihon.1.c.abc', dataSaver: false);
+      final pages = await source.getPages('mihon.1.c.abc');
 
       expect(pages, hasLength(1));
       expect(pages.single.index, 0);

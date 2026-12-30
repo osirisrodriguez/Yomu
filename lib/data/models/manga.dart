@@ -61,12 +61,6 @@ class Manga {
   /// Manga importado desde una carpeta o CBZ del dispositivo.
   bool get isLocal => sourceId == 'local';
 
-  /// Identificador estable para reconocer el mismo manga entre el listado y
-  /// el detalle de una extensión.
-  ///
-  /// Los IDs de Mihon codifican datos que cambian entre la búsqueda y el
-  /// detalle (portada, descripción, estado…), así que usamos la fuente y la
-  /// URL de la obra, que sí permanecen constantes.
   /// Clave de la fuente Mihon (`mihon:<sourceId>`) contenida en el ID.
   String? get mihonSourceKey {
     if (!id.startsWith('mihon.')) return null;
@@ -76,8 +70,24 @@ class Manga {
     return 'mihon:${parts[1]}';
   }
 
-  String get identityKey {
+  /// Identificador estable para reconocer el mismo manga aunque su ID cambie.
+  ///
+  /// Los IDs de Mihon codifican datos que varían con el tiempo (portada,
+  /// descripción, estado…), así que usamos la fuente y la URL de la obra, que
+  /// sí permanecen constantes.
+  String get identityKey => identityKeyOf(id);
+
+  static final Map<String, String> _identityCache = {};
+
+  static String identityKeyOf(String id) {
     if (!id.startsWith('mihon.')) return 'id:$id';
+    final cached = _identityCache[id];
+    if (cached != null) return cached;
+    if (_identityCache.length >= 2000) _identityCache.clear();
+    return _identityCache[id] = _decodeIdentity(id);
+  }
+
+  static String _decodeIdentity(String id) {
     final parts = id.split('.');
     if (parts.length < 4 || parts[2] != 'm') return 'id:$id';
     try {
@@ -92,6 +102,12 @@ class Manga {
     }
     return 'id:$id';
   }
+
+  /// Etiquetas de contenido sexual con menores. Se bloquean siempre.
+  bool get hasBlockedTag => tags.any((tag) {
+    final name = tag.name.toLowerCase();
+    return AppConstants.minorSexualTagNames.any(name.contains);
+  });
 
   /// La sección +18 usa la etiqueta Hentai como único criterio de manga.
   bool get hasHentaiTag =>
@@ -248,6 +264,10 @@ class Manga {
       updatedAt: asDate(attributes['updatedAt']),
     );
   }
+
+  Manga withId(String newId) => newId == id
+      ? this
+      : Manga.fromStorageJson({...toStorageJson(), 'id': newId});
 
   /// Subconjunto usado para guardar favoritos e historial localmente.
   Map<String, dynamic> toStorageJson() => {

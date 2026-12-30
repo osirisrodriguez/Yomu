@@ -46,7 +46,6 @@ void main() {
         enabledRatings: {'safe', 'erotica'},
         hideAdultHistory: true,
         chapterLanguage: 'en',
-        dataSaver: true,
         readingMode: ReadingMode.horizontal,
         chaptersAscending: false,
         metadataSource: MetadataSource.jikan,
@@ -57,7 +56,6 @@ void main() {
       expect(restored.enabledRatings, {'safe', 'erotica'});
       expect(restored.hideAdultHistory, isTrue);
       expect(restored.chapterLanguage, 'en');
-      expect(restored.dataSaver, isTrue);
       expect(restored.readingMode, ReadingMode.horizontal);
       expect(restored.chaptersAscending, isFalse);
       expect(restored.metadataSource, MetadataSource.jikan);

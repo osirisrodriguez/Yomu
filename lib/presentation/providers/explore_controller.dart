@@ -188,6 +188,9 @@ class ExploreController extends StateNotifier<ExploreState> {
   /// fuentes pueden descartar entradas por filtros locales.
   int _offset = 0;
 
+  /// Siguiente página de la fuente; la indica cada resultado.
+  int? _nextPage;
+
   /// Última página sin filtrar. Permite mover mangas entre apartados al
   /// cambiar su clasificación manual sin volver a consultar la fuente.
   List<Manga> _rawItems = const [];
@@ -220,6 +223,7 @@ class ExploreController extends StateNotifier<ExploreState> {
     final repository = _ref.read(mangaRepositoryProvider);
     if (reset) {
       _offset = 0;
+      _nextPage = null;
       _rawItems = const [];
     }
 
@@ -245,9 +249,9 @@ class ExploreController extends StateNotifier<ExploreState> {
           contentRatings: _contentRatings(settings, adult: isAdult),
           limit: _pageSize,
           offset: offset,
+          page: reset ? null : _nextPage,
           language: state.language.code,
           sourceId: state.sourceId,
-          hideSexualMinors: settings.hideSexualMinors,
           // En +18 mostramos todo lo que devuelve la extensión; las fuentes
           // Yaoi se muestran tal cual, sin filtros adicionales.
           includeAll: isAdult,
@@ -263,6 +267,7 @@ class ExploreController extends StateNotifier<ExploreState> {
       _rawItems = rawItems;
       final items = _filterForSection(rawItems);
       _offset = offset + result.consumedCount;
+      _nextPage = result.nextPage;
       state = state.copyWith(
         items: items,
         isLoading: false,
@@ -296,10 +301,14 @@ class ExploreController extends StateNotifier<ExploreState> {
   }
 
   List<Manga> _filterForSection(List<Manga> items) {
-    final visible = state.isAdult
-        // Hentai y Yaoi muestran todo lo que devuelve su fuente.
-        ? items
-        : items.where((manga) => !manga.isAdultContent).toList(growable: false);
+    // Las etiquetas pueden llegar después que el listado, así que el bloqueo se
+    // repite aquí. Hentai y Yaoi muestran el resto de lo que da su fuente.
+    final visible = items
+        .where(
+          (manga) =>
+              !manga.hasBlockedTag && (state.isAdult || !manga.isAdultContent),
+        )
+        .toList(growable: false);
     final tag = state.tagFilter;
     final tagged = tag == null
         ? visible
@@ -561,7 +570,6 @@ void _listenToSettings(Ref ref, ExploreController controller) {
           previous.effectiveContentRatings.toSet(),
           next.effectiveContentRatings.toSet(),
         ) ||
-        previous.hideSexualMinors != next.hideSexualMinors ||
         previous.chapterLanguage != next.chapterLanguage;
     if (changed) controller.refresh();
   });

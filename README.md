@@ -4,7 +4,7 @@ Lector de manga para Android con soporte para **extensiones Mihon/Tachiyomi**,
 **biblioteca local offline** (carpetas y CBZ) y metadatos de **AniList**,
 **Jikan (MyAnimeList)** y **MangaUpdates**.
 
-- **Versión:** `1.2.21+22`
+- **Versión:** `1.2.22+23`
 - **Plataforma:** Android (Flutter)
 - **Paquete:** `com.yomu.yomu`
 - **Interfaz:** tema oscuro verde con acabados *liquid glass*
@@ -88,7 +88,15 @@ Salida:
 build/app/outputs/flutter-apk/app-release.apk
 ```
 
-También se deja una copia en la raíz del proyecto como `Yomu-1.2.21.apk`.
+También se deja una copia en la raíz del proyecto como `Yomu-1.2.22.apk`.
+
+### Firma
+
+Sin configuración, el APK se firma con la clave de depuración de esta PC
+(`~/.android/debug.keystore`). Guarda una copia: con otra clave Android no
+permite actualizar la app instalada. Para usar una propia, crea
+`android/key.properties` (Git lo ignora) con `storeFile`, `storePassword`,
+`keyAlias` y `keyPassword`.
 
 ---
 
@@ -179,10 +187,11 @@ recibe un ID con prefijo `local:`.
   sección propia.
 - Las rutas directas al lector validan la clasificación del manga antes de
   mostrar páginas.
-- Filtro opcional para excluir etiquetas de contenido sexual con menores
-  (`loli`, `shota`, `pedophilia`, `underage`).
+- El contenido etiquetado como sexual con menores (`loli`, `shota`,
+  `pedophilia`, `underage`) se bloquea siempre, en listados y al abrirlo.
 - Las extensiones son software de terceros: se ejecutan dentro del proceso de
-  la app con sus permisos. Yomu no verifica su firma; instala solo APKs de
+  la app con sus permisos. Al actualizar se exige la misma firma que la versión
+  instalada, pero la primera instalación no se verifica: usa solo APKs de
   fuentes confiables.
 
 ---
