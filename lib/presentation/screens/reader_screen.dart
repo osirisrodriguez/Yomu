@@ -19,6 +19,7 @@ import '../providers/detail_providers.dart';
 import '../providers/reader_providers.dart';
 import '../widgets/liquid_glass.dart';
 import '../widgets/state_views.dart';
+import '../widgets/vertical_page_list.dart';
 
 class ReaderScreen extends ConsumerStatefulWidget {
   const ReaderScreen({
@@ -61,10 +62,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   Manga? _manga;
   Chapter? _chapter;
-  bool _suppressScroll = false;
-  double _scrollProgress = 0;
   PageController? _pageController;
-  final ScrollController _scrollController = ScrollController();
+  final GlobalKey<VerticalPageListState> _verticalKey = GlobalKey();
   final Set<String> _precached = {};
 
   @override
@@ -84,7 +83,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (_mode == ReadingMode.horizontal) {
       _pageController = PageController(initialPage: _initialPage);
     }
-    _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _saveInitialProgress();
     });
@@ -93,7 +91,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   @override
   void dispose() {
     _pageController?.dispose();
-    _scrollController.dispose();
     super.dispose();
   }
 
@@ -187,23 +184,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         .markChapterRead(widget.mangaId, chapter.id);
   }
 
-  void _onScroll() {
-    if (_suppressScroll) return;
-    if (!_scrollController.hasClients || _flat.isEmpty) return;
-    final max = _scrollController.position.maxScrollExtent;
-    final progress = max <= 0
-        ? 0.0
-        : (_scrollController.offset / max).clamp(0.0, 1.0).toDouble();
-    final index = _flat.length <= 1
-        ? 0
-        : (progress * (_flat.length - 1)).round();
-    if (index != _globalPage) {
-      _onGlobalPageChanged(index);
-    } else if ((progress - _scrollProgress).abs() > 0.02) {
-      setState(() => _scrollProgress = progress);
-    }
-  }
-
   void _onGlobalPageChanged(int index) {
     if (_flat.isEmpty) return;
     final target = index.clamp(0, _flat.length - 1);
@@ -282,34 +262,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         ref.read(chapterPagesProvider(chapter.id)).valueOrNull?.length ?? 0;
     if (added <= 0) return;
     final vertical = _mode == ReadingMode.vertical;
-    final oldMax = vertical && _scrollController.hasClients
-        ? _scrollController.position.maxScrollExtent
-        : null;
-    final oldOffset = vertical && _scrollController.hasClients
-        ? _scrollController.offset
-        : null;
     setState(() {
       _chain.insert(0, chapter);
       _globalPage += added;
     });
+    // En vertical la lista está anclada a una página y no necesita ajustes.
+    if (vertical) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (!vertical) {
-        final controller = _pageController;
-        if (controller != null && controller.hasClients) {
-          controller.jumpToPage(_globalPage);
-        }
-      } else if (oldMax != null &&
-          oldOffset != null &&
-          _scrollController.hasClients) {
-        final newMax = _scrollController.position.maxScrollExtent;
-        final delta = newMax - oldMax;
-        _suppressScroll = true;
-        _scrollController.jumpTo((oldOffset + delta).clamp(0.0, newMax));
-        _suppressScroll = false;
-        if (newMax > 0) {
-          _scrollProgress = _scrollController.offset / newMax;
-        }
+      final controller = _pageController;
+      if (controller != null && controller.hasClients) {
+        controller.jumpToPage(_globalPage);
       }
     });
   }
@@ -346,7 +309,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     setState(() {
       _mode = nextMode;
-      _scrollProgress = 0;
       _pageController = nextMode == ReadingMode.horizontal
           ? PageController(initialPage: _globalPage)
           : null;
@@ -372,15 +334,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (_flat.isEmpty) return;
     final target = _globalPage.clamp(0, _flat.length - 1);
     if (_mode == ReadingMode.vertical) {
-      if (!_scrollController.hasClients) return;
-      final max = _scrollController.position.maxScrollExtent;
-      if (max <= 0) return;
-      final fraction = _flat.length <= 1
-          ? 0.0
-          : (target / (_flat.length - 1)).clamp(0.0, 1.0);
-      _suppressScroll = true;
-      _scrollController.jumpTo(max * fraction);
-      _suppressScroll = false;
+      _verticalKey.currentState?.jumpToPage(target);
     } else {
       final controller = _pageController;
       if (controller != null && controller.hasClients) {
@@ -498,8 +452,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         ),
       ),
       data: (manga) {
+        // Mover un manga a +18 a mano también lo bloquea; moverlo a General no
+        // desactiva la protección automática.
+        final movedToAdult =
+            ref.watch(
+              libraryProvider.select(
+                (library) => library.adultSectionFor(manga.id),
+              ),
+            ) ==
+            true;
         final adultBlocked =
-            manga.isAdultContent &&
+            (manga.isAdultContent || movedToAdult) &&
             (!settings.ageConfirmed || !settings.adultSectionUnlocked);
         if (!settings.allowsContentRating(manga.contentRating) ||
             adultBlocked) {
@@ -794,15 +757,21 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   Widget _buildPages() {
     if (_mode == ReadingMode.vertical) {
-      return ListView.builder(
-        controller: _scrollController,
-        itemCount: _flat.length,
-        itemBuilder: (context, index) {
-          return _ZoomableImage(
-            onTapUp: _handleTap,
-            child: _buildPageImage(_flat[index].page, fit: BoxFit.fitWidth),
-          );
-        },
+      return VerticalPageList(
+        key: _verticalKey,
+        initialIndex: _globalPage,
+        onPageChanged: _onGlobalPageChanged,
+        pages: [
+          for (final ref in _flat)
+            VerticalPage(
+              id: '${ref.chapter.id}#${ref.local}',
+              image: _providerFor(ref.page),
+            ),
+        ],
+        placeholder: const _PagePlaceholder(),
+        errorBuilder: (_) => const _PageError(),
+        pageBuilder: (_, image) =>
+            _ZoomableImage(onTapUp: _handleTap, child: image),
       );
     }
 
