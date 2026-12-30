@@ -1,0 +1,16 @@
+-dontrepackage
+-keep class eu.kanade.tachiyomi.** { *; }
+-keep class uy.kohesive.injekt.** { *; }
+-keep class com.yomu.yomu.extensions.** { *; }
+-keep class okhttp3.** { *; }
+-keep class okio.** { *; }
+-keep class org.jsoup.** { *; }
+-keep class org.jspecify.** { *; }
+-keep class kotlinx.serialization.** { *; }
+-keep class kotlinx.coroutines.** { *; }
+-keep class rx.** { *; }
+-keep class com.squareup.zstd.** { *; }
+-keep class app.cash.quickjs.** { *; }
+-keep class com.zhanghai.quickjs.** { *; }
+-keep class androidx.preference.** { *; }
+-keep class kotlin.** { *; }
