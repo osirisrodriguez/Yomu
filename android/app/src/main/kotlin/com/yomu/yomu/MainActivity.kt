@@ -2,7 +2,9 @@ package com.yomu.yomu
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import com.yomu.yomu.extensions.MihonExtensionHost
 import com.yomu.yomu.extensions.TachiyomiRuntime
 import com.yomu.yomu.local.LocalImportHost
@@ -61,6 +63,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "exportExtensions" -> pickExportFolder(result)
                 "importFolder" -> pickImportFolder(result)
+                "importFiles" -> pickImportFiles(result)
                 "removeExtension" -> {
                     val pkgName = call.argument<String>("pkgName")
                         ?: throw IllegalArgumentException("pkgName requerido")
@@ -141,12 +144,50 @@ class MainActivity : FlutterActivity() {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                startInTelegram(this)
             }
             startActivityForResult(intent, REQUEST_IMPORT_FOLDER)
         } catch (error: Throwable) {
             pendingImport = null
             result.error("mihon_error", error.message ?: error.toString(), null)
         }
+    }
+
+    private fun pickImportFiles(result: MethodChannel.Result) {
+        if (pendingImport != null) {
+            result.error("busy", "Ya hay una importación en curso.", null)
+            return
+        }
+        pendingImport = result
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                // Los CBZ no tienen un tipo MIME fiable, así que no se filtra.
+                type = "*/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                startInTelegram(this)
+            }
+            startActivityForResult(intent, REQUEST_IMPORT_FILES)
+        } catch (error: Throwable) {
+            pendingImport = null
+            result.error("mihon_error", error.message ?: error.toString(), null)
+        }
+    }
+
+    /**
+     * Abre el selector en `Download/Telegram`, donde Telegram guarda las
+     * descargas. Si no existe, el sistema usa su ubicación habitual.
+     */
+    private fun startInTelegram(intent: Intent) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        intent.putExtra(
+            DocumentsContract.EXTRA_INITIAL_URI,
+            DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents",
+                "primary:Download/Telegram",
+            ),
+        )
     }
 
     private fun pickExportFolder(result: MethodChannel.Result) {
@@ -199,6 +240,22 @@ class MainActivity : FlutterActivity() {
                 }
             }
             async(result) { host.exportTo(uri) }
+            return
+        }
+        if (requestCode == REQUEST_IMPORT_FILES) {
+            val result = pendingImport ?: return
+            pendingImport = null
+            val clip = data?.clipData
+            val uris = when {
+                resultCode != RESULT_OK -> emptyList()
+                clip != null -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+                else -> listOfNotNull(data?.data)
+            }
+            if (uris.isEmpty()) {
+                result.success(null)
+                return
+            }
+            async(result) { localImportHost.importFiles(uris) }
             return
         }
         if (requestCode == REQUEST_IMPORT_FOLDER) {
@@ -282,5 +339,6 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_PICK_APK = 0x4D48
         private const val REQUEST_EXPORT_APKS = 0x4D49
         private const val REQUEST_IMPORT_FOLDER = 0x4D4A
+        private const val REQUEST_IMPORT_FILES = 0x4D4B
     }
 }

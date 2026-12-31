@@ -1,10 +1,10 @@
 # Yomu
 
 Lector de manga para Android con soporte para **extensiones Mihon/Tachiyomi**,
-**biblioteca local offline** (carpetas y CBZ) y metadatos de **AniList**,
+**biblioteca local offline** (carpetas, PDF y CBZ) y metadatos de **AniList**,
 **Jikan (MyAnimeList)** y **MangaUpdates**.
 
-- **Versión:** `1.2.22+23`
+- **Versión:** `1.2.23+24`
 - **Plataforma:** Android (Flutter)
 - **Paquete:** `com.yomu.yomu`
 - **Interfaz:** tema oscuro verde con acabados *liquid glass*
@@ -36,7 +36,9 @@ Lector de manga para Android con soporte para **extensiones Mihon/Tachiyomi**,
 - Detección de **capítulos nuevos** con badges y banner de actualizaciones.
 
 ### Importación local
-- Importar **carpetas con imágenes** o **archivos `.cbz` / `.zip`**.
+- Importar **carpetas con imágenes** o **archivos `.pdf` / `.cbz` / `.zip`**.
+- Elegir una carpeta de descargas, como la de **Telegram**: los capítulos se
+  separan por manga según el nombre del archivo.
 - Detección automática de portada, capítulos y páginas.
 - Funciona **sin conexión**.
 - Eliminación de mangas importados y su almacenamiento.
@@ -88,7 +90,7 @@ Salida:
 build/app/outputs/flutter-apk/app-release.apk
 ```
 
-También se deja una copia en la raíz del proyecto como `Yomu-1.2.22.apk`.
+También se deja una copia en la raíz del proyecto como `Yomu-1.2.23.apk`.
 
 ### Firma
 
@@ -175,6 +177,7 @@ MiManga/
 - Una carpeta por manga; dentro, una subcarpeta o archivo por capítulo.
 - Formatos de imagen: `.jpg`, `.jpeg`, `.png`, `.webp`.
 - Formatos comprimidos: `.cbz`, `.zip`.
+- Documentos: `.pdf` sin contraseña; se convierten en imágenes al importar.
 
 El índice se guarda en el almacenamiento de la app (`index.json`) y cada manga
 recibe un ID con prefijo `local:`.

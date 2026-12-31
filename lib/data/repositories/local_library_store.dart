@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/utils/api_exception.dart';
+import '../../core/utils/chapter_file_name.dart';
 import '../models/local_manga.dart';
 import '../models/manga.dart';
 import '../sources/local_import_host.dart';
@@ -18,6 +19,7 @@ class LocalImportSummary {
     this.chapters = 0,
     this.pages = 0,
     this.bytes = 0,
+    this.skipped = const [],
   });
 
   final bool cancelled;
@@ -25,6 +27,9 @@ class LocalImportSummary {
   final int chapters;
   final int pages;
   final int bytes;
+
+  /// Archivos PDF que no se pudieron abrir.
+  final List<String> skipped;
 }
 
 const Set<String> _imageExtensions = {
@@ -88,12 +93,28 @@ Future<List<String>> _extractArchive(
   return pages;
 }
 
+typedef _MangaRoot = ({Directory directory, String title});
+
 /// Índice persistente de mangas importados y escáner de carpetas/CBZ.
 class LocalLibraryStore {
   LocalLibraryStore(this._host);
 
   static const int _indexVersion = 1;
   static const Set<String> _archiveExtensions = {'.cbz', '.zip'};
+
+  /// Carpetas cuyo nombre no sirve como título de un manga. El nombre vacío
+  /// corresponde a archivos elegidos uno a uno.
+  static const Set<String> _genericFolderNames = {
+    '',
+    'telegram',
+    'telegram documents',
+    'telegram files',
+    'documents',
+    'documentos',
+    'download',
+    'downloads',
+    'descargas',
+  };
 
   final LocalImportHost _host;
   final List<LocalMangaRecord> _items = [];
@@ -149,8 +170,13 @@ class LocalLibraryStore {
     await ensureLoaded();
   }
 
-  Future<LocalImportSummary> importFolder() async {
-    final selection = await _host.pickFolder();
+  Future<LocalImportSummary> importFolder() async =>
+      _import(await _host.pickFolder());
+
+  Future<LocalImportSummary> importFiles() async =>
+      _import(await _host.pickFiles());
+
+  Future<LocalImportSummary> _import(LocalImportSelection? selection) async {
     if (selection == null) return const LocalImportSummary(cancelled: true);
 
     var records = <LocalMangaRecord>[];
@@ -158,7 +184,10 @@ class LocalLibraryStore {
       records = await _scanSelection(selection);
       if (records.isEmpty) {
         throw ApiException(
-          'No se encontraron imágenes ni archivos CBZ en la carpeta elegida.',
+          selection.skipped.isEmpty
+              ? 'No se encontraron archivos PDF, CBZ ni imágenes.'
+              : 'No se pudieron abrir los PDF: están dañados o tienen '
+                    'contraseña.',
         );
       }
       await ensureLoaded();
@@ -188,6 +217,7 @@ class LocalLibraryStore {
       chapters: chapters,
       pages: pages,
       bytes: bytes,
+      skipped: selection.skipped,
     );
   }
 
@@ -264,6 +294,9 @@ class LocalLibraryStore {
       throw ApiException('No se pudo acceder a la carpeta importada.');
     }
 
+    final grouped = await _groupBySeries(root, selection.name);
+    if (grouped != null) return _buildAll(grouped);
+
     final directContent = await _hasDirectContent(root);
     final childMangas = <Directory>[];
     await for (final entity in root.list(followLinks: false)) {
@@ -297,28 +330,102 @@ class LocalLibraryStore {
       }
     }
 
+    return _buildAll([
+      for (final directory in mangaRoots)
+        (
+          directory: directory,
+          title: p.equals(directory.path, root.path)
+              ? selection.name
+              : p.basename(directory.path),
+        ),
+    ]);
+  }
+
+  Future<List<LocalMangaRecord>> _buildAll(List<_MangaRoot> roots) async {
     final stamp = DateTime.now().microsecondsSinceEpoch;
     final records = <LocalMangaRecord>[];
-    for (var index = 0; index < mangaRoots.length; index++) {
-      final directory = mangaRoots[index];
+    for (var index = 0; index < roots.length; index++) {
       final record = await _buildManga(
-        directory,
+        roots[index].directory,
         mangaId: 'local:$stamp:$index',
-        isRoot: p.equals(directory.path, root.path),
-        fallbackTitle: selection.name,
+        title: roots[index].title.trim(),
       );
       if (record != null) records.add(record);
     }
     return records;
   }
 
+  /// Separa por obra los capítulos sueltos de una carpeta de descargas, como
+  /// la de Telegram, según el nombre de cada archivo.
+  ///
+  /// Devuelve `null` si la carpeta ya está organizada por capítulos.
+  Future<List<_MangaRoot>?> _groupBySeries(Directory root, String name) async {
+    final units = <FileSystemEntity>[];
+    final others = <Directory>[];
+    await for (final entity in root.list(followLinks: false)) {
+      if (entity is File) {
+        if (_archiveExtensions.contains(
+          p.extension(entity.path).toLowerCase(),
+        )) {
+          units.add(entity);
+        }
+      } else if (entity is Directory && await _hasContent(entity)) {
+        final nested = await entity
+            .list(followLinks: false)
+            .any((child) => child is Directory);
+        final onlyImages = !nested && (await _imagesIn(entity)).isNotEmpty;
+        (onlyImages ? units : others).add(entity);
+      }
+    }
+    if (units.isEmpty ||
+        others.any((item) => _looksLikeChapterName(p.basename(item.path)))) {
+      return null;
+    }
+
+    final groups = <String, List<FileSystemEntity>>{};
+    final titles = <String, String>{};
+    for (final unit in units) {
+      final parsed = ChapterFileName.parse(
+        unit is File
+            ? p.basenameWithoutExtension(unit.path)
+            : p.basename(unit.path),
+      );
+      groups.putIfAbsent(parsed.seriesKey, () => []).add(unit);
+      titles.putIfAbsent(parsed.seriesKey, () => parsed.series);
+    }
+    final unnamed = groups['']?.length ?? 0;
+    if (unnamed > 0 && unnamed * 2 >= units.length) return null;
+
+    final generic = _genericFolderNames.contains(name.trim().toLowerCase());
+    if (groups.length == 1 && others.isEmpty) {
+      return [(directory: root, title: generic ? titles.values.first : name)];
+    }
+
+    final roots = <_MangaRoot>[];
+    for (final entry in groups.entries) {
+      final target = await Directory(
+        p.join(root.path, '__yomu_series_${roots.length}'),
+      ).create();
+      for (final unit in entry.value) {
+        await unit.rename(p.join(target.path, p.basename(unit.path)));
+      }
+      roots.add((
+        directory: target,
+        title: entry.key.isEmpty ? name : titles[entry.key]!,
+      ));
+    }
+    for (final directory in others) {
+      roots.add((directory: directory, title: p.basename(directory.path)));
+    }
+    roots.sort((a, b) => _naturalCompare(a.title, b.title));
+    return roots;
+  }
+
   Future<LocalMangaRecord?> _buildManga(
     Directory root, {
     required String mangaId,
-    required bool isRoot,
-    required String fallbackTitle,
+    required String title,
   }) async {
-    final title = (isRoot ? fallbackTitle : p.basename(root.path)).trim();
     final chapters = <LocalChapterRecord>[];
     final extractedDirectories = <String>[];
 
@@ -351,7 +458,7 @@ class LocalLibraryStore {
       chapters.add(
         LocalChapterRecord(
           id: '$mangaId:ch:${chapters.length}',
-          title: _titleForPath(relative, isRoot: isRoot),
+          title: _titleForPath(relative),
           number: _chapterNumber(relative),
           pages: pages,
         ),
@@ -409,7 +516,7 @@ class LocalLibraryStore {
         chapters.add(
           LocalChapterRecord(
             id: '$mangaId:ch:${chapters.length}',
-            title: _titleForPath(relative, isRoot: false),
+            title: _titleForPath(relative),
             number: _chapterNumber(relative),
             pages: images.map((file) => _fileUri(file.path)).toList(),
           ),
@@ -562,18 +669,15 @@ class LocalLibraryStore {
     return false;
   }
 
-  String _titleForPath(String relative, {required bool isRoot}) {
-    if (isRoot || relative.trim().isEmpty) return 'Capítulo único';
+  String _titleForPath(String relative) {
+    if (relative.trim().isEmpty) return 'Capítulo único';
     final parts = p.split(relative).where((part) => part.trim().isNotEmpty);
     final joined = parts.join(' · ').trim();
     return joined.isEmpty ? 'Capítulo único' : joined;
   }
 
-  String? _chapterNumber(String value) {
-    final match = RegExp(r'(\d+(?:[.,]\d+)?)').firstMatch(value);
-    if (match == null) return null;
-    return match.group(1)!.replaceAll(',', '.');
-  }
+  String? _chapterNumber(String relative) =>
+      ChapterFileName.parse(p.basename(relative)).number;
 
   int _naturalCompare(String a, String b) {
     final left = _chunks(a.toLowerCase());

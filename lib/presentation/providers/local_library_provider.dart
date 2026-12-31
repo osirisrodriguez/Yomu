@@ -40,8 +40,14 @@ class LocalLibraryController
     }
   }
 
-  Future<LocalImportSummary> importFolder() async {
-    final summary = await _store.importFolder();
+  Future<LocalImportSummary> importFolder() => _import(_store.importFolder);
+
+  Future<LocalImportSummary> importFiles() => _import(_store.importFiles);
+
+  Future<LocalImportSummary> _import(
+    Future<LocalImportSummary> Function() run,
+  ) async {
+    final summary = await run();
     if (!summary.cancelled) {
       state = AsyncValue.data(await _store.records());
     }

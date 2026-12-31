@@ -250,7 +250,7 @@ class SettingsScreen extends ConsumerWidget {
                 title: const Text('Mangas importados'),
                 subtitle: Text(
                   importedMangas == 0
-                      ? 'Importa carpetas o archivos CBZ desde el dispositivo.'
+                      ? 'Importa carpetas, PDF o CBZ desde el dispositivo.'
                       : '$importedMangas manga(s) en el almacenamiento local.',
                 ),
                 trailing: const Icon(Icons.chevron_right),

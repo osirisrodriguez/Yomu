@@ -315,7 +315,7 @@ class _LocalLibraryCard extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       count == 0
-                          ? 'Importa carpetas o archivos CBZ'
+                          ? 'Importa carpetas, PDF o CBZ'
                           : '$count manga(s) importado(s)',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

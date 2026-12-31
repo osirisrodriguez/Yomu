@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/utils/api_exception.dart';
 import '../../data/models/local_manga.dart';
+import '../../data/repositories/local_library_store.dart';
 import '../providers/local_library_provider.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/liquid_glass.dart';
@@ -52,7 +53,11 @@ class _LocalLibraryScreenState extends ConsumerState<LocalLibraryScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 128),
       children: [
-        _ImportCard(importing: _importing, onImport: _importFolder),
+        _ImportCard(
+          importing: _importing,
+          onFolder: _importFolder,
+          onFiles: _importFiles,
+        ),
         if (_importing) ...[
           const SizedBox(height: 12),
           const LinearProgressIndicator(minHeight: 3),
@@ -63,9 +68,8 @@ class _LocalLibraryScreenState extends ConsumerState<LocalLibraryScreen> {
             icon: Icons.folder_open_outlined,
             title: 'Sin mangas importados',
             message:
-                'Elige una carpeta del dispositivo. Puede contener una '
-                'carpeta por manga y, dentro, subcarpetas o archivos CBZ/ZIP '
-                'por capítulo.',
+                'Elige una carpeta, como la de Telegram, o sólo los archivos '
+                'PDF o CBZ que quieras leer.',
           )
         else
           for (final item in items)
@@ -83,20 +87,26 @@ class _LocalLibraryScreenState extends ConsumerState<LocalLibraryScreen> {
     );
   }
 
-  Future<void> _importFolder() async {
+  Future<void> _importFolder() =>
+      _import(ref.read(localLibraryProvider.notifier).importFolder);
+
+  Future<void> _importFiles() =>
+      _import(ref.read(localLibraryProvider.notifier).importFiles);
+
+  Future<void> _import(Future<LocalImportSummary> Function() run) async {
     if (_importing) return;
     setState(() => _importing = true);
     try {
-      final summary = await ref
-          .read(localLibraryProvider.notifier)
-          .importFolder();
+      final summary = await run();
+      final skipped = summary.skipped.length;
       if (!mounted || summary.cancelled) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             'Importados ${summary.imported} manga(s), '
             '${summary.chapters} capítulo(s) y ${summary.pages} página(s) '
-            '(${_formatBytes(summary.bytes)}).',
+            '(${_formatBytes(summary.bytes)}).'
+            '${skipped == 0 ? '' : ' No se pudieron abrir $skipped PDF.'}',
           ),
         ),
       );
@@ -107,7 +117,7 @@ class _LocalLibraryScreenState extends ConsumerState<LocalLibraryScreen> {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se pudo importar la carpeta.')),
+        const SnackBar(content: Text('No se pudo completar la importación.')),
       );
     } finally {
       if (mounted) setState(() => _importing = false);
@@ -149,10 +159,15 @@ class _LocalLibraryScreenState extends ConsumerState<LocalLibraryScreen> {
 }
 
 class _ImportCard extends StatelessWidget {
-  const _ImportCard({required this.importing, required this.onImport});
+  const _ImportCard({
+    required this.importing,
+    required this.onFolder,
+    required this.onFiles,
+  });
 
   final bool importing;
-  final VoidCallback onImport;
+  final VoidCallback onFolder;
+  final VoidCallback onFiles;
 
   @override
   Widget build(BuildContext context) {
@@ -180,17 +195,17 @@ class _ImportCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Estructura recomendada: una carpeta por manga. Dentro puedes '
-            'poner una subcarpeta por capítulo con imágenes, o archivos '
-            '.cbz/.zip por capítulo. También sirve una carpeta con imágenes '
-            'sueltas.',
+            'Elige una carpeta completa o sólo algunos archivos PDF, CBZ o '
+            'ZIP. Los capítulos sueltos se agrupan por el nombre del archivo, '
+            'por ejemplo "Naruto Cap 12.pdf". Los PDF largos pueden tardar '
+            'unos minutos.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: importing ? null : onImport,
+              onPressed: importing ? null : onFolder,
               icon: importing
                   ? const SizedBox(
                       width: 16,
@@ -199,6 +214,15 @@ class _ImportCard extends StatelessWidget {
                     )
                   : const Icon(Icons.folder_open_outlined),
               label: Text(importing ? 'Importando…' : 'Elegir carpeta'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: importing ? null : onFiles,
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+              label: const Text('Elegir archivos'),
             ),
           ),
         ],
