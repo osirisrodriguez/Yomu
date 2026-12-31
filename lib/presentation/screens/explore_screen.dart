@@ -9,10 +9,29 @@ import '../../data/models/mihon_extension.dart';
 import '../../domain/models/manga_type.dart';
 import '../providers/app_providers.dart';
 import '../providers/explore_controller.dart';
+import '../providers/offline_provider.dart';
 import '../widgets/liquid_glass.dart';
 import '../widgets/manga_card.dart';
 import '../widgets/mihon_filters_sheet.dart';
 import '../widgets/state_views.dart';
+
+class _OfflineView extends StatelessWidget {
+  const _OfflineView();
+
+  @override
+  Widget build(BuildContext context) {
+    return AppEmptyView(
+      icon: Icons.wifi_off_rounded,
+      title: 'Explorar necesita internet',
+      message: 'Mientras tanto puedes leer los mangas que importaste.',
+      action: FilledButton.icon(
+        onPressed: () => context.push('/local'),
+        icon: const Icon(Icons.offline_pin_outlined),
+        label: const Text('Leer sin internet'),
+      ),
+    );
+  }
+}
 
 class ExploreScreen extends ConsumerStatefulWidget {
   const ExploreScreen({
@@ -257,7 +276,8 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     final extensions = extensionsValue.valueOrNull ?? const <MihonExtension>[];
     final sources = _sourcesFor(extensions, state.language, state.adultListing);
 
-    if (extensionsValue.hasValue) {
+    final offline = ref.watch(offlineModeProvider);
+    if (extensionsValue.hasValue && !offline) {
       _scheduleInitialSelection(sources, extensions);
     }
 
@@ -279,7 +299,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             tooltip: state.activeFilterCount == 0
                 ? 'Filtros de la extensión'
                 : 'Filtros (${state.activeFilterCount})',
-            onPressed: state.sourceId.isEmpty ? null : _openFilters,
+            onPressed: state.sourceId.isEmpty || offline ? null : _openFilters,
             icon: Icons.tune,
             color: state.activeFilterCount == 0
                 ? null
@@ -299,255 +319,269 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           const SizedBox(width: 10),
         ],
       ),
-      body: Column(
-        children: [
-          if (_isAdult)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.visibility_outlined,
-                    size: 16,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      state.isYaoiListing
-                          ? 'Yaoi +18. Solo aparecen extensiones Yaoi/Boys '
-                                'Love, con todo su contenido.'
-                          : 'Todo +18. Solo aparecen fuentes hentai, sin '
-                                'extensiones Yaoi.',
-                      style: Theme.of(context).textTheme.bodySmall,
+      body: offline
+          ? const _OfflineView()
+          : Column(
+              children: [
+                if (_isAdult)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.visibility_outlined,
+                          size: 16,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            state.isYaoiListing
+                                ? 'Yaoi +18. Solo aparecen extensiones Yaoi/Boys '
+                                      'Love, con todo su contenido.'
+                                : 'Todo +18. Solo aparecen fuentes hentai, sin '
+                                      'extensiones Yaoi.',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
-          if (_isAdult)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Row(
-                children: [
-                  ChoiceChip(
-                    avatar: const Icon(Icons.explicit_outlined, size: 16),
-                    label: const Text('Todo +18'),
-                    selected: state.adultListing == AdultListing.hentai,
-                    onSelected: (_) => ref
-                        .read(_provider.notifier)
-                        .setAdultListing(AdultListing.hentai),
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    avatar: const Icon(Icons.favorite_outline, size: 16),
-                    label: const Text('Yaoi +18'),
-                    selected: state.adultListing == AdultListing.yaoi,
-                    onSelected: (_) => ref
-                        .read(_provider.notifier)
-                        .setAdultListing(AdultListing.yaoi),
-                  ),
-                ],
-              ),
-            ),
-          if (_isAdult)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _openTagSearch,
-                      icon: const Icon(Icons.tag, size: 18),
-                      label: Text(
-                        state.tagFilter == null
-                            ? 'Buscar por etiqueta'
-                            : 'Etiqueta: ${state.tagFilter}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                if (_isAdult)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Row(
+                      children: [
+                        ChoiceChip(
+                          avatar: const Icon(Icons.explicit_outlined, size: 16),
+                          label: const Text('Todo +18'),
+                          selected: state.adultListing == AdultListing.hentai,
+                          onSelected: (_) => ref
+                              .read(_provider.notifier)
+                              .setAdultListing(AdultListing.hentai),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          avatar: const Icon(Icons.favorite_outline, size: 16),
+                          label: const Text('Yaoi +18'),
+                          selected: state.adultListing == AdultListing.yaoi,
+                          onSelected: (_) => ref
+                              .read(_provider.notifier)
+                              .setAdultListing(AdultListing.yaoi),
+                        ),
+                      ],
                     ),
                   ),
-                  if (state.tagFilter != null) ...[
-                    const SizedBox(width: 8),
-                    IconButton(
-                      tooltip: 'Quitar etiqueta',
-                      onPressed: () =>
-                          ref.read(_provider.notifier).setTagFilter(null),
-                      icon: const Icon(Icons.close),
+                if (_isAdult)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _openTagSearch,
+                            icon: const Icon(Icons.tag, size: 18),
+                            label: Text(
+                              state.tagFilter == null
+                                  ? 'Buscar por etiqueta'
+                                  : 'Etiqueta: ${state.tagFilter}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        if (state.tagFilter != null) ...[
+                          const SizedBox(width: 8),
+                          IconButton(
+                            tooltip: 'Quitar etiqueta',
+                            onPressed: () =>
+                                ref.read(_provider.notifier).setTagFilter(null),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
-                ],
-              ),
-            ),
-          if (state.availableTags.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.lightbulb_outline,
-                    size: 15,
-                    color: Theme.of(context).colorScheme.primary,
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    _isAdult ? 'Sugerencias +18' : 'Sugerencias',
-                    style: Theme.of(context).textTheme.labelMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                if (state.availableTags.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.lightbulb_outline,
+                          size: 15,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _isAdult ? 'Sugerencias +18' : 'Sugerencias',
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: SizedBox(
-                height: 40,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: state.availableTags.length + 1,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) {
-                    if (index == 0) {
-                      return ChoiceChip(
-                        avatar: const Icon(Icons.sell_outlined, size: 16),
-                        label: const Text('Todas'),
-                        selected: state.tagFilter == null,
-                        onSelected: (_) =>
-                            ref.read(_provider.notifier).setTagFilter(null),
-                      );
-                    }
-                    final tag = state.availableTags[index - 1];
-                    final selected = state.tagFilter == tag;
-                    return ChoiceChip(
-                      avatar: const Icon(Icons.tag, size: 16),
-                      label: Text(tag),
-                      selected: selected,
-                      onSelected: (_) => ref
-                          .read(_provider.notifier)
-                          .setTagFilter(selected ? null : tag),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ],
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: TextField(
-              controller: _searchController,
-              textInputAction: TextInputAction.search,
-              onChanged: _onQueryChanged,
-              onSubmitted: (value) {
-                _debounce?.cancel();
-                ref.read(_provider.notifier).setTitle(value.trim());
-              },
-              decoration: InputDecoration(
-                hintText: state.isYaoiListing
-                    ? 'Buscar yaoi en ${state.language.label.toLowerCase()}…'
-                    : _isAdult
-                    ? 'Buscar hentai en ${state.language.label.toLowerCase()}…'
-                    : 'Buscar manga en ${state.language.label.toLowerCase()}…',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _searchController.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Limpiar',
-                        icon: const Icon(Icons.close),
-                        onPressed: () {
-                          _searchController.clear();
-                          ref.read(_provider.notifier).setTitle('');
-                          setState(() {});
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: SizedBox(
+                      height: 40,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: state.availableTags.length + 1,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (context, index) {
+                          if (index == 0) {
+                            return ChoiceChip(
+                              avatar: const Icon(Icons.sell_outlined, size: 16),
+                              label: const Text('Todas'),
+                              selected: state.tagFilter == null,
+                              onSelected: (_) => ref
+                                  .read(_provider.notifier)
+                                  .setTagFilter(null),
+                            );
+                          }
+                          final tag = state.availableTags[index - 1];
+                          final selected = state.tagFilter == tag;
+                          return ChoiceChip(
+                            avatar: const Icon(Icons.tag, size: 16),
+                            label: Text(tag),
+                            selected: selected,
+                            onSelected: (_) => ref
+                                .read(_provider.notifier)
+                                .setTagFilter(selected ? null : tag),
+                          );
                         },
                       ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Row(
-              children: [
-                ChoiceChip(
-                  avatar: const Icon(Icons.translate, size: 16),
-                  label: const Text('Español'),
-                  selected: state.language == ExploreLanguage.spanish,
-                  onSelected: (_) => _setLanguage(ExploreLanguage.spanish),
+                    ),
+                  ),
+                ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: TextField(
+                    controller: _searchController,
+                    textInputAction: TextInputAction.search,
+                    onChanged: _onQueryChanged,
+                    onSubmitted: (value) {
+                      _debounce?.cancel();
+                      ref.read(_provider.notifier).setTitle(value.trim());
+                    },
+                    decoration: InputDecoration(
+                      hintText: state.isYaoiListing
+                          ? 'Buscar yaoi en ${state.language.label.toLowerCase()}…'
+                          : _isAdult
+                          ? 'Buscar hentai en ${state.language.label.toLowerCase()}…'
+                          : 'Buscar manga en ${state.language.label.toLowerCase()}…',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: _searchController.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Limpiar',
+                              icon: const Icon(Icons.close),
+                              onPressed: () {
+                                _searchController.clear();
+                                ref.read(_provider.notifier).setTitle('');
+                                setState(() {});
+                              },
+                            ),
+                    ),
+                  ),
                 ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  avatar: const Icon(Icons.language, size: 16),
-                  label: const Text('Inglés'),
-                  selected: state.language == ExploreLanguage.english,
-                  onSelected: (_) => _setLanguage(ExploreLanguage.english),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Row(
+                    children: [
+                      ChoiceChip(
+                        avatar: const Icon(Icons.translate, size: 16),
+                        label: const Text('Español'),
+                        selected: state.language == ExploreLanguage.spanish,
+                        onSelected: (_) =>
+                            _setLanguage(ExploreLanguage.spanish),
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        avatar: const Icon(Icons.language, size: 16),
+                        label: const Text('Inglés'),
+                        selected: state.language == ExploreLanguage.english,
+                        onSelected: (_) =>
+                            _setLanguage(ExploreLanguage.english),
+                      ),
+                    ],
+                  ),
+                ),
+                if (sources.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: SizedBox(
+                      height: 40,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: sources.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (context, index) {
+                          final source = sources[index];
+                          return ChoiceChip(
+                            avatar: const Icon(Icons.extension, size: 16),
+                            label: Text(
+                              '${source.name} · ${source.languageLabel}',
+                            ),
+                            selected: state.sourceId == source.sourceId,
+                            onSelected: (_) => ref
+                                .read(_provider.notifier)
+                                .setSource(source.sourceId),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                if (!_isAdult)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: SizedBox(
+                      height: 40,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: MangaType.values.length + 1,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (context, index) {
+                          final type = index == 0
+                              ? null
+                              : MangaType.values[index - 1];
+                          final selected = state.typeFilter == type;
+                          return ChoiceChip(
+                            avatar: Icon(
+                              type == null
+                                  ? Icons.apps
+                                  : Icons.category_outlined,
+                              size: 16,
+                            ),
+                            label: Text(type?.label ?? 'Todo'),
+                            selected: selected,
+                            onSelected: (_) => ref
+                                .read(_provider.notifier)
+                                .setTypeFilter(
+                                  selected && type != null ? null : type,
+                                ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                if (state.error != null && state.items.isNotEmpty)
+                  AppErrorView(
+                    error: state.error,
+                    compact: true,
+                    onRetry: () => ref.read(_provider.notifier).loadMore(),
+                  ),
+                Expanded(
+                  child: _buildResults(
+                    state,
+                    extensionsValue,
+                    sources,
+                    favoriteKeys,
+                  ),
                 ),
               ],
             ),
-          ),
-          if (sources.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: SizedBox(
-                height: 40,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: sources.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) {
-                    final source = sources[index];
-                    return ChoiceChip(
-                      avatar: const Icon(Icons.extension, size: 16),
-                      label: Text('${source.name} · ${source.languageLabel}'),
-                      selected: state.sourceId == source.sourceId,
-                      onSelected: (_) => ref
-                          .read(_provider.notifier)
-                          .setSource(source.sourceId),
-                    );
-                  },
-                ),
-              ),
-            ),
-          if (!_isAdult)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: SizedBox(
-                height: 40,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: MangaType.values.length + 1,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) {
-                    final type = index == 0
-                        ? null
-                        : MangaType.values[index - 1];
-                    final selected = state.typeFilter == type;
-                    return ChoiceChip(
-                      avatar: Icon(
-                        type == null ? Icons.apps : Icons.category_outlined,
-                        size: 16,
-                      ),
-                      label: Text(type?.label ?? 'Todo'),
-                      selected: selected,
-                      onSelected: (_) => ref
-                          .read(_provider.notifier)
-                          .setTypeFilter(
-                            selected && type != null ? null : type,
-                          ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          if (state.error != null && state.items.isNotEmpty)
-            AppErrorView(
-              error: state.error,
-              compact: true,
-              onRetry: () => ref.read(_provider.notifier).loadMore(),
-            ),
-          Expanded(
-            child: _buildResults(state, extensionsValue, sources, favoriteKeys),
-          ),
-        ],
-      ),
     );
   }
 

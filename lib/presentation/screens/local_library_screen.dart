@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/utils/api_exception.dart';
 import '../../data/models/local_manga.dart';
 import '../../data/repositories/local_library_store.dart';
+import '../providers/app_providers.dart';
 import '../providers/local_library_provider.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/liquid_glass.dart';
@@ -26,7 +27,7 @@ class _LocalLibraryScreenState extends ConsumerState<LocalLibraryScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: GlassAppBar(
-        title: const Text('Biblioteca local'),
+        title: const Text('Leer sin internet'),
         actions: [
           GlassIconButton(
             tooltip: 'Importar carpeta',
@@ -38,8 +39,7 @@ class _LocalLibraryScreenState extends ConsumerState<LocalLibraryScreen> {
         ],
       ),
       body: value.when(
-        loading: () =>
-            const AppLoadingView(message: 'Leyendo la biblioteca local…'),
+        loading: () => const AppLoadingView(message: 'Cargando tus mangas…'),
         error: (error, _) => AppErrorView(
           error: error,
           onRetry: () => ref.read(localLibraryProvider.notifier).load(),
@@ -62,6 +62,8 @@ class _LocalLibraryScreenState extends ConsumerState<LocalLibraryScreen> {
           const SizedBox(height: 12),
           const LinearProgressIndicator(minHeight: 3),
         ],
+        const SizedBox(height: 12),
+        const _OfflineModeSwitch(),
         const SizedBox(height: 18),
         if (items.isEmpty)
           const AppEmptyView(
@@ -98,18 +100,9 @@ class _LocalLibraryScreenState extends ConsumerState<LocalLibraryScreen> {
     setState(() => _importing = true);
     try {
       final summary = await run();
-      final skipped = summary.skipped.length;
       if (!mounted || summary.cancelled) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Importados ${summary.imported} manga(s), '
-            '${summary.chapters} capítulo(s) y ${summary.pages} página(s) '
-            '(${_formatBytes(summary.bytes)}).'
-            '${skipped == 0 ? '' : ' No se pudieron abrir $skipped PDF.'}',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_summaryText(summary))));
     } on ApiException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -158,6 +151,30 @@ class _LocalLibraryScreenState extends ConsumerState<LocalLibraryScreen> {
   }
 }
 
+class _OfflineModeSwitch extends ConsumerWidget {
+  const _OfflineModeSwitch();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return GlassSurface(
+      borderRadius: const BorderRadius.all(Radius.circular(24)),
+      blurSigma: 0,
+      child: SwitchListTile(
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(24)),
+        ),
+        title: const Text('Modo sin internet'),
+        subtitle: const Text(
+          'Muestra sólo tus mangas importados. Se activa solo cuando no hay '
+          'conexión.',
+        ),
+        value: ref.watch(settingsProvider.select((item) => item.offlineMode)),
+        onChanged: ref.read(settingsProvider.notifier).setOfflineMode,
+      ),
+    );
+  }
+}
+
 class _ImportCard extends StatelessWidget {
   const _ImportCard({
     required this.importing,
@@ -195,9 +212,11 @@ class _ImportCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
+            'Se guardan en la app para leerlos sin conexión. '
             'Elige una carpeta completa o sólo algunos archivos PDF, CBZ o '
             'ZIP. Los capítulos sueltos se agrupan por el nombre del archivo, '
-            'por ejemplo "Naruto Cap 12.pdf". Los PDF largos pueden tardar '
+            'por ejemplo "Naruto Cap 12.pdf". Si ya tienes ese manga, se '
+            'agregan sólo los capítulos que falten. Los PDF largos pueden tardar '
             'unos minutos.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
@@ -277,6 +296,23 @@ class _LocalMangaTile extends StatelessWidget {
       ),
     );
   }
+}
+
+String _summaryText(LocalImportSummary summary) {
+  final duplicates = summary.duplicates;
+  final skipped = summary.skipped.length;
+  return [
+    if (summary.chapters == 0)
+      'No hay capítulos nuevos.'
+    else ...[
+      if (summary.imported > 0) 'Mangas nuevos: ${summary.imported}.',
+      if (summary.updated > 0) 'Mangas actualizados: ${summary.updated}.',
+      'Se agregaron ${summary.chapters} capítulo(s) y '
+          '${summary.pages} página(s) (${_formatBytes(summary.bytes)}).',
+    ],
+    if (duplicates > 0) 'Ya tenías $duplicates capítulo(s).',
+    if (skipped > 0) 'No se pudieron abrir $skipped PDF.',
+  ].join(' ');
 }
 
 String _formatBytes(int bytes) {

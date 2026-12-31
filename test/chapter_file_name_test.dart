@@ -31,4 +31,26 @@ void main() {
       ChapterFileName.parse('accion total 2').seriesKey,
     );
   });
+
+  test('reconoce el mismo capítulo con otro nombre', () {
+    String key(String name) => ChapterFileName.parse(name).chapterKey;
+    for (final same in [
+      'Naruto Cap. 09 [Fansub]',
+      'Naruto_9',
+      'Naruto #9 (1)',
+    ]) {
+      expect(key(same), key('Naruto Capítulo 9'), reason: same);
+    }
+    for (final other in [
+      'Naruto Cap 9.5',
+      'Naruto Cap 9 parte 2',
+      'Naruto Cap 9 (parte 2)',
+      'Naruto Tomo 9',
+      'Naruto Tomo 2 Cap 9',
+      'Naruto 9-10',
+      'Naruto 90',
+    ]) {
+      expect(key(other), isNot(key('Naruto Capítulo 9')), reason: other);
+    }
+  });
 }

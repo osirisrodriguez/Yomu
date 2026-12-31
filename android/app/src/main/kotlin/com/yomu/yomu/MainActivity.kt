@@ -10,6 +10,7 @@ import com.yomu.yomu.extensions.TachiyomiRuntime
 import com.yomu.yomu.local.LocalImportHost
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +39,8 @@ class MainActivity : FlutterActivity() {
         ensureRuntime()
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result -> handle(call, result) }
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, CONNECTIVITY_CHANNEL)
+            .setStreamHandler(ConnectivityStream(applicationContext))
     }
 
     private fun ensureRuntime() {
@@ -336,6 +339,7 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "com.yomu.yomu/mihon"
+        private const val CONNECTIVITY_CHANNEL = "com.yomu.yomu/connectivity"
         private const val REQUEST_PICK_APK = 0x4D48
         private const val REQUEST_EXPORT_APKS = 0x4D49
         private const val REQUEST_IMPORT_FOLDER = 0x4D4A

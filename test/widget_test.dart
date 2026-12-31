@@ -49,6 +49,7 @@ void main() {
         readingMode: ReadingMode.horizontal,
         chaptersAscending: false,
         metadataSource: MetadataSource.jikan,
+        offlineMode: true,
       );
 
       final restored = UserSettings.fromJson(settings.toJson());
@@ -59,6 +60,8 @@ void main() {
       expect(restored.readingMode, ReadingMode.horizontal);
       expect(restored.chaptersAscending, isFalse);
       expect(restored.metadataSource, MetadataSource.jikan);
+      expect(restored.offlineMode, isTrue);
+      expect(UserSettings.fromJson({}).offlineMode, isFalse);
     });
 
     test('ordena los capítulos de menor a mayor por defecto', () {

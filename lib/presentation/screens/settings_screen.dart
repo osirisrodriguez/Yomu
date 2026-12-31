@@ -243,7 +243,7 @@ class SettingsScreen extends ConsumerWidget {
             ],
           ),
           _SettingsSection(
-            title: 'Biblioteca local',
+            title: 'Leer sin internet',
             children: [
               ListTile(
                 leading: const Icon(Icons.folder_open_outlined),

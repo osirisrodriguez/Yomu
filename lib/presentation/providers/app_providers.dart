@@ -120,6 +120,10 @@ class SettingsController extends Notifier<UserSettings> {
     return update(state.copyWith(hideAdultHistory: value));
   }
 
+  Future<void> setOfflineMode(bool value) {
+    return update(state.copyWith(offlineMode: value));
+  }
+
   Future<void> setChapterLanguage(String language) {
     return update(state.copyWith(chapterLanguage: language));
   }

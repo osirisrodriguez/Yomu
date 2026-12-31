@@ -10,6 +10,7 @@ import '../../data/models/reading_progress.dart';
 import '../../domain/models/chapter_query.dart';
 import '../providers/app_providers.dart';
 import '../providers/detail_providers.dart';
+import '../providers/offline_provider.dart';
 import '../providers/updates_provider.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/liquid_glass.dart';
@@ -25,6 +26,7 @@ class LibraryScreen extends ConsumerWidget {
     final library = ref.watch(libraryProvider);
     final updates = ref.watch(mangaUpdatesProvider).valueOrNull ?? const {};
     final hiddenOnly = ref.watch(libraryHiddenOnlyProvider);
+    final offline = ref.watch(offlineModeProvider);
     final allowed = settings.effectiveContentRatings.toSet();
     final adultSections = library.adultSections;
 
@@ -35,7 +37,7 @@ class LibraryScreen extends ConsumerWidget {
       if (inAdult(progress.manga) && !settings.adultSectionUnlocked) {
         return false;
       }
-      return (progress.manga.isMihon || progress.manga.isLocal) &&
+      return (progress.manga.isLocal || (progress.manga.isMihon && !offline)) &&
           allowed.contains(progress.manga.contentRating);
     }
 
@@ -130,7 +132,9 @@ class LibraryScreen extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (allHistory.isNotEmpty)
+            // Sin internet la lista está filtrada: vaciarla borraría también
+            // lo que no se ve.
+            if (allHistory.isNotEmpty && !offline)
               GlassIconButton(
                 tooltip: 'Borrar historial',
                 onPressed: () => _confirmClearHistory(context, ref),
@@ -223,7 +227,9 @@ class LibraryScreen extends ConsumerWidget {
                     },
                     onShowChapters: (progress) =>
                         _showChapters(context, progress),
-                    onClear: () => _confirmClearViewed(context, ref),
+                    onClear: offline
+                        ? null
+                        : () => _confirmClearViewed(context, ref),
                   ),
                   _CaughtUpTab(
                     items: caughtUpGeneral,
@@ -896,7 +902,7 @@ class _ViewedTab extends StatelessWidget {
   final ValueChanged<ReadingProgress> onToggleItemHidden;
   final ValueChanged<ReadingProgress> onRestore;
   final ValueChanged<ReadingProgress> onShowChapters;
-  final VoidCallback onClear;
+  final VoidCallback? onClear;
 
   @override
   Widget build(BuildContext context) {

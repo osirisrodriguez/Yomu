@@ -4,7 +4,7 @@ Lector de manga para Android con soporte para **extensiones Mihon/Tachiyomi**,
 **biblioteca local offline** (carpetas, PDF y CBZ) y metadatos de **AniList**,
 **Jikan (MyAnimeList)** y **MangaUpdates**.
 
-- **Versión:** `1.2.23+24`
+- **Versión:** `1.2.24+25`
 - **Plataforma:** Android (Flutter)
 - **Paquete:** `com.yomu.yomu`
 - **Interfaz:** tema oscuro verde con acabados *liquid glass*
@@ -39,6 +39,10 @@ Lector de manga para Android con soporte para **extensiones Mihon/Tachiyomi**,
 - Importar **carpetas con imágenes** o **archivos `.pdf` / `.cbz` / `.zip`**.
 - Elegir una carpeta de descargas, como la de **Telegram**: los capítulos se
   separan por manga según el nombre del archivo.
+- Si el manga ya estaba importado, se agregan sólo los capítulos que falten y
+  se conserva el progreso de lectura.
+- **Modo sin internet**: muestra sólo los mangas importados. Se activa solo al
+  perder la conexión, o a mano desde **Leer sin internet**.
 - Detección automática de portada, capítulos y páginas.
 - Funciona **sin conexión**.
 - Eliminación de mangas importados y su almacenamiento.
@@ -90,7 +94,7 @@ Salida:
 build/app/outputs/flutter-apk/app-release.apk
 ```
 
-También se deja una copia en la raíz del proyecto como `Yomu-1.2.23.apk`.
+También se deja una copia en la raíz del proyecto como `Yomu-1.2.24.apk`.
 
 ### Firma
 
@@ -108,7 +112,7 @@ permite actualizar la app instalada. Para usar una propia, crea
 2. Abre **Extensiones**, elige el repositorio Keiyoushi e instala una fuente.
 3. En **Explorar**, selecciona fuente, idioma y filtros, y abre un manga.
 4. Añade mangas a **Favoritos** y empieza a leer desde **Biblioteca**.
-5. Para leer contenido propio, entra en **Biblioteca local** e importa una
+5. Para leer contenido propio, entra en **Leer sin internet** e importa una
    carpeta o archivos CBZ.
 6. Ajusta idioma de capítulos, modo de lectura, +18 y metadatos en **Ajustes**.
 

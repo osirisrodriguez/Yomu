@@ -7,6 +7,7 @@ import '../../data/models/mihon_extension.dart';
 import '../../data/models/reading_progress.dart';
 import '../providers/app_providers.dart';
 import '../providers/local_library_provider.dart';
+import '../providers/offline_provider.dart';
 import '../providers/updates_provider.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/liquid_glass.dart';
@@ -23,10 +24,11 @@ class HomeScreen extends ConsumerWidget {
     final library = ref.watch(libraryProvider);
     final extensionsValue = ref.watch(mihonExtensionsProvider);
     final updates = ref.watch(mangaUpdatesProvider).valueOrNull ?? const {};
-    final localCount = ref.watch(localLibraryProvider).valueOrNull?.length ?? 0;
+    final offline = ref.watch(offlineModeProvider);
+    final imported = ref.watch(localLibraryProvider).valueOrNull ?? const [];
 
     bool visible(Manga manga) =>
-        (manga.isMihon || manga.isLocal) &&
+        (manga.isLocal || (manga.isMihon && !offline)) &&
         settings.allowsContentRating(manga.contentRating) &&
         (settings.adultSectionUnlocked || !manga.isAdultContent);
 
@@ -127,6 +129,17 @@ class HomeScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.only(bottom: 128),
           children: [
+            if (offline)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: _OfflineBanner(
+                  onDisable: settings.offlineMode
+                      ? () => ref
+                            .read(settingsProvider.notifier)
+                            .setOfflineMode(false)
+                      : null,
+                ),
+              ),
             if (updates.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -138,7 +151,7 @@ class HomeScreen extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
               child: _LocalLibraryCard(
-                count: localCount,
+                count: imported.length,
                 onTap: () => context.push('/local'),
               ),
             ),
@@ -163,6 +176,33 @@ class HomeScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
+            ],
+            if (offline && imported.isNotEmpty) ...[
+              _SectionHeader(
+                title: 'Disponibles sin internet',
+                icon: Icons.offline_pin_outlined,
+                count: imported.length,
+              ),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 0.5,
+                ),
+                itemCount: imported.length,
+                itemBuilder: (context, index) {
+                  final manga = imported[index].manga;
+                  return MangaGridCard(
+                    manga: manga,
+                    onTap: () =>
+                        context.push('/manga/${Uri.encodeComponent(manga.id)}'),
+                  );
+                },
+              ),
             ],
             if (favorites.isNotEmpty) ...[
               _SectionHeader(
@@ -197,7 +237,7 @@ class HomeScreen extends ConsumerWidget {
             ],
             // Los apartados de bienvenida desaparecen en cuanto hay
             // extensiones instaladas; Inicio pasa a mostrar sólo lecturas.
-            if (!hasExtensions) ...[
+            if (!hasExtensions && !offline) ...[
               if (continueReading.isEmpty && favorites.isEmpty)
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -255,6 +295,41 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
+class _OfflineBanner extends StatelessWidget {
+  const _OfflineBanner({this.onDisable});
+
+  /// `null` cuando el modo se debe a la falta de conexión.
+  final VoidCallback? onDisable;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassSurface(
+      borderRadius: const BorderRadius.all(Radius.circular(20)),
+      blurSigma: 0,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Row(
+        children: [
+          Icon(
+            Icons.wifi_off_rounded,
+            color: Theme.of(context).colorScheme.primary,
+            size: 20,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              onDisable == null
+                  ? 'No hay conexión. Puedes leer tus mangas importados.'
+                  : 'Modo sin internet activado.',
+            ),
+          ),
+          if (onDisable != null)
+            TextButton(onPressed: onDisable, child: const Text('Desactivar')),
+        ],
+      ),
+    );
+  }
+}
+
 class _LocalLibraryCard extends StatelessWidget {
   const _LocalLibraryCard({required this.count, required this.onTap});
 
@@ -307,7 +382,7 @@ class _LocalLibraryCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Biblioteca local',
+                      'Leer sin internet',
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),

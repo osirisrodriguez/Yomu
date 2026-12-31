@@ -5,6 +5,7 @@ import '../../data/models/chapter.dart';
 import '../../data/models/manga.dart';
 import '../../data/models/reading_progress.dart';
 import 'app_providers.dart';
+import 'offline_provider.dart';
 
 /// Capítulos nuevos detectados para un manga de la biblioteca.
 class MangaUpdateInfo {
@@ -28,6 +29,7 @@ class MangaUpdateInfo {
 final mangaUpdatesProvider = FutureProvider<Map<String, MangaUpdateInfo>>((
   ref,
 ) async {
+  if (ref.watch(offlineModeProvider)) return const {};
   // Solo se recalcula cuando cambia algo que afecta a los capítulos nuevos
   // (mangas de la biblioteca, último capítulo leído o capítulos marcados como
   // leídos). Antes se recalculaba en cada cambio de progreso, es decir, en

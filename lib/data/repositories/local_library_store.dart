@@ -16,6 +16,8 @@ class LocalImportSummary {
   const LocalImportSummary({
     this.cancelled = false,
     this.imported = 0,
+    this.updated = 0,
+    this.duplicates = 0,
     this.chapters = 0,
     this.pages = 0,
     this.bytes = 0,
@@ -23,7 +25,15 @@ class LocalImportSummary {
   });
 
   final bool cancelled;
+
+  /// Mangas nuevos en la biblioteca.
   final int imported;
+
+  /// Mangas que ya existían y recibieron capítulos.
+  final int updated;
+
+  /// Capítulos omitidos porque ya estaban en la biblioteca.
+  final int duplicates;
   final int chapters;
   final int pages;
   final int bytes;
@@ -93,6 +103,14 @@ Future<List<String>> _extractArchive(
   return pages;
 }
 
+class _MergeResult {
+  int imported = 0;
+  final Set<String> updated = {};
+  int duplicates = 0;
+  final List<LocalChapterRecord> chapters = [];
+  int bytes = 0;
+}
+
 typedef _MangaRoot = ({Directory directory, String title});
 
 /// Índice persistente de mangas importados y escáner de carpetas/CBZ.
@@ -100,6 +118,8 @@ class LocalLibraryStore {
   LocalLibraryStore(this._host);
 
   static const int _indexVersion = 1;
+  static const String _untitled = 'Manga importado';
+  static const String _pathSeparator = ' · ';
   static const Set<String> _archiveExtensions = {'.cbz', '.zip'};
 
   /// Carpetas cuyo nombre no sirve como título de un manga. El nombre vacío
@@ -179,9 +199,12 @@ class LocalLibraryStore {
   Future<LocalImportSummary> _import(LocalImportSelection? selection) async {
     if (selection == null) return const LocalImportSummary(cancelled: true);
 
-    var records = <LocalMangaRecord>[];
+    await ensureLoaded();
+    final previous = [..._items];
+    final createdDirectories = <String>[];
+    final result = _MergeResult();
     try {
-      records = await _scanSelection(selection);
+      final records = await _scanSelection(selection);
       if (records.isEmpty) {
         throw ApiException(
           selection.skipped.isEmpty
@@ -190,35 +213,158 @@ class LocalLibraryStore {
                     'contraseña.',
         );
       }
-      await ensureLoaded();
-      _items.addAll(records);
+      final merged = <LocalMangaRecord>[];
+      for (final record in records) {
+        final index = _indexOfSameSeries(record.manga.title);
+        if (index < 0) {
+          _items.add(record);
+          result
+            ..imported += 1
+            ..bytes += record.sizeBytes
+            ..chapters.addAll(record.chapters);
+        } else {
+          _items[index] = await _merge(
+            _items[index],
+            record,
+            result,
+            createdDirectories,
+          );
+          merged.add(record);
+        }
+      }
       await _save();
+
+      // Sus capítulos ya se movieron; lo que queda son repetidos.
+      if (result.imported == 0) {
+        await _deleteDirectory(selection.path);
+      } else {
+        for (final record in merged) {
+          await _deleteDirectory(record.directory);
+        }
+      }
     } catch (_) {
-      final importedIds = records.map((record) => record.manga.id).toSet();
-      if (importedIds.isNotEmpty) {
-        _items.removeWhere((item) => importedIds.contains(item.manga.id));
+      _items
+        ..clear()
+        ..addAll(previous);
+      for (final directory in createdDirectories) {
+        await _deleteDirectory(directory);
       }
       await _deleteDirectory(selection.path);
       rethrow;
     }
 
-    var chapters = 0;
-    var pages = 0;
-    var bytes = 0;
-    for (final record in records) {
-      chapters += record.chapters.length;
-      for (final chapter in record.chapters) {
-        pages += chapter.pages.length;
-      }
-      bytes += record.sizeBytes;
-    }
     return LocalImportSummary(
-      imported: records.length,
-      chapters: chapters,
-      pages: pages,
-      bytes: bytes,
+      imported: result.imported,
+      updated: result.updated.length,
+      duplicates: result.duplicates,
+      chapters: result.chapters.length,
+      pages: result.chapters.fold(0, (sum, item) => sum + item.pages.length),
+      bytes: result.bytes,
       skipped: selection.skipped,
     );
+  }
+
+  /// Los títulos genéricos no identifican una obra, así que nunca se unen.
+  int _indexOfSameSeries(String title) {
+    if (title == _untitled ||
+        _genericFolderNames.contains(title.trim().toLowerCase())) {
+      return -1;
+    }
+    final key = ChapterFileName.titleKey(title);
+    if (key.isEmpty) return -1;
+    return _items.indexWhere(
+      (item) => ChapterFileName.titleKey(item.manga.title) == key,
+    );
+  }
+
+  String _chapterKey(LocalChapterRecord chapter, String mangaTitle) {
+    if (chapter.title.contains(_pathSeparator)) {
+      return chapter.title.toLowerCase();
+    }
+    final parsed = ChapterFileName.parse(chapter.title);
+    final series = parsed.seriesKey;
+    final sameSeries = series == ChapterFileName.titleKey(mangaTitle);
+    return '${sameSeries ? '' : series}|${parsed.chapterKey}';
+  }
+
+  /// Añade a [current] los capítulos de [incoming] que le faltan. Conserva el
+  /// ID del manga y de sus capítulos para no perder el progreso de lectura.
+  Future<LocalMangaRecord> _merge(
+    LocalMangaRecord current,
+    LocalMangaRecord incoming,
+    _MergeResult result,
+    List<String> createdDirectories,
+  ) async {
+    final title = current.manga.title;
+    final known = {
+      for (final chapter in current.chapters) _chapterKey(chapter, title),
+    };
+    final added = <LocalChapterRecord>[];
+    for (final chapter in incoming.chapters) {
+      if (known.contains(_chapterKey(chapter, title))) {
+        result.duplicates += 1;
+        continue;
+      }
+      // Dentro de la carpeta del manga, para que al eliminarlo se borre todo.
+      final target = Directory(
+        p.join(
+          current.directory,
+          '__yomu_added_${incoming.manga.id.replaceAll(':', '_')}'
+          '_${added.length}',
+        ),
+      );
+      createdDirectories.add(target.path);
+      await target.create(recursive: true);
+      final pages = <String>[];
+      for (final page in chapter.pages) {
+        final file = File.fromUri(Uri.parse(page));
+        final moved = await file.rename(
+          p.join(target.path, p.basename(file.path)),
+        );
+        pages.add(_fileUri(moved.path));
+      }
+      added.add(
+        LocalChapterRecord(
+          id: chapter.id,
+          title: chapter.title,
+          number: chapter.number,
+          pages: pages,
+        ),
+      );
+    }
+    if (added.isEmpty) return current;
+
+    final bytes = await _sizeOfChapters(added);
+    result
+      ..updated.add(current.manga.id)
+      ..bytes += bytes
+      ..chapters.addAll(added);
+    return LocalMangaRecord(
+      manga: current.manga,
+      directory: current.directory,
+      chapters: _sortChapters([...current.chapters, ...added]),
+      importedAt: current.importedAt,
+      sizeBytes: current.sizeBytes + bytes,
+    );
+  }
+
+  /// Ordena por número, ya que los nombres pueden variar entre archivos. Si
+  /// hay tomos o subcarpetas, el número solo no basta y se usa el nombre.
+  List<LocalChapterRecord> _sortChapters(List<LocalChapterRecord> chapters) {
+    final byName = chapters.any(
+      (chapter) =>
+          chapter.title.contains(_pathSeparator) ||
+          ChapterFileName.parse(chapter.title).volume != null,
+    );
+    double position(LocalChapterRecord chapter) =>
+        double.tryParse(chapter.number ?? '') ?? double.infinity;
+    return [...chapters]..sort((a, b) {
+      if (!byName) {
+        final compared = position(a).compareTo(position(b));
+        if (compared != 0) return compared;
+      }
+      return _naturalCompare(a.title, b.title);
+    });
   }
 
   Future<void> delete(LocalMangaRecord record) async {
@@ -525,12 +671,12 @@ class LocalLibraryStore {
     }
 
     if (chapters.isEmpty) return null;
-    chapters.sort((a, b) => _naturalCompare(a.title, b.title));
+    final sorted = _sortChapters(chapters);
 
     // Los IDs se regeneran tras ordenar para que el orden del lector coincida.
     final orderedChapters = <LocalChapterRecord>[];
-    for (var index = 0; index < chapters.length; index++) {
-      final chapter = chapters[index];
+    for (var index = 0; index < sorted.length; index++) {
+      final chapter = sorted[index];
       orderedChapters.add(
         LocalChapterRecord(
           id: '$mangaId:ch:$index',
@@ -545,7 +691,7 @@ class LocalLibraryStore {
     final sizeBytes = await _sizeOfChapters(orderedChapters);
     final manga = Manga(
       id: mangaId,
-      title: title.isEmpty ? 'Manga importado' : title,
+      title: title.isEmpty ? _untitled : title,
       description: 'Manga importado desde el almacenamiento del dispositivo.',
       contentRating: 'safe',
       sourceId: 'local',
@@ -672,7 +818,7 @@ class LocalLibraryStore {
   String _titleForPath(String relative) {
     if (relative.trim().isEmpty) return 'Capítulo único';
     final parts = p.split(relative).where((part) => part.trim().isNotEmpty);
-    final joined = parts.join(' · ').trim();
+    final joined = parts.join(_pathSeparator).trim();
     return joined.isEmpty ? 'Capítulo único' : joined;
   }
 

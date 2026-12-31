@@ -22,6 +22,7 @@ class UserSettings {
     this.chaptersAscending = true,
     this.autoNextChapter = true,
     this.metadataSource = MetadataSource.all,
+    this.offlineMode = false,
   });
 
   final bool ageConfirmed;
@@ -43,6 +44,9 @@ class UserSettings {
   /// Abre el siguiente capítulo al llegar al final del actual.
   final bool autoNextChapter;
   final MetadataSource metadataSource;
+
+  /// Modo sin internet activado a mano, aunque haya conexión.
+  final bool offlineMode;
 
   /// Indica si una clasificación concreta está permitida con los ajustes
   /// actuales. Se usa para bloquear accesos directos a contenido restringido.
@@ -102,6 +106,7 @@ class UserSettings {
     bool? chaptersAscending,
     bool? autoNextChapter,
     MetadataSource? metadataSource,
+    bool? offlineMode,
   }) {
     return UserSettings(
       ageConfirmed: ageConfirmed ?? this.ageConfirmed,
@@ -114,6 +119,7 @@ class UserSettings {
       chaptersAscending: chaptersAscending ?? this.chaptersAscending,
       autoNextChapter: autoNextChapter ?? this.autoNextChapter,
       metadataSource: metadataSource ?? this.metadataSource,
+      offlineMode: offlineMode ?? this.offlineMode,
     );
   }
 
@@ -128,6 +134,7 @@ class UserSettings {
     'chaptersAscending': chaptersAscending,
     'autoNextChapter': autoNextChapter,
     'metadataSource': metadataSource.name,
+    'offlineMode': offlineMode,
   };
 
   factory UserSettings.fromJson(Map<String, dynamic> json) {
@@ -159,6 +166,7 @@ class UserSettings {
         (source) => source.name == json['metadataSource'],
         orElse: () => MetadataSource.all,
       ),
+      offlineMode: json['offlineMode'] == true,
     );
   }
 }

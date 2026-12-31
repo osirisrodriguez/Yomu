@@ -4,6 +4,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:yomu/data/models/local_manga.dart';
 import 'package:yomu/data/repositories/local_library_store.dart';
 import 'package:yomu/data/sources/local_import_host.dart';
 
@@ -115,5 +116,101 @@ void main() {
     final result = await import(organized, 'Berserk');
     expect(result.keys, ['Berserk']);
     expect(result['Berserk'], hasLength(3));
+  });
+
+  group('manga ya importado', () {
+    late Directory root;
+    var batch = 0;
+
+    setUp(() async {
+      root = await Directory.systemTemp.createTemp('yomu_test');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            (_) async => p.join(root.path, 'support'),
+          );
+    });
+    tearDown(() => root.delete(recursive: true));
+
+    Future<(LocalImportSummary, Directory)> import(
+      List<String> chapters, {
+      String name = 'Telegram',
+    }) async {
+      final directory = Directory(p.join(root.path, 'import${batch++}'));
+      for (final chapter in chapters) {
+        final target = Directory(p.join(directory.path, chapter));
+        await target.create(recursive: true);
+        await File(p.join(target.path, '00000.jpg')).writeAsString(chapter);
+      }
+      final host = _Host(directory.path, name: name);
+      return (await LocalLibraryStore(host).importFolder(), directory);
+    }
+
+    Future<List<LocalMangaRecord>> stored() =>
+        LocalLibraryStore(_Host('')).records();
+
+    test('agrega sólo los capítulos que faltan', () async {
+      await import(['Naruto Cap 9 [Fansub]', 'Naruto Cap 11']);
+      final before = (await stored()).single;
+
+      final (summary, folder) = await import([
+        'naruto_10',
+        'Naruto Cap 09',
+        'Bleach 1',
+      ]);
+      expect(
+        (
+          summary.imported,
+          summary.updated,
+          summary.chapters,
+          summary.duplicates,
+        ),
+        (1, 1, 2, 1),
+      );
+      expect(await folder.exists(), isTrue);
+
+      final records = await stored();
+      expect(records.map((item) => item.manga.title), ['Naruto', 'Bleach']);
+      final naruto = records.first;
+      expect(naruto.manga.id, before.manga.id);
+      expect(naruto.chapters.map((item) => item.number), ['9', '10', '11']);
+      // Los IDs previos se conservan: de ellos depende el progreso.
+      expect(naruto.chapters.first.id, before.chapters.first.id);
+      expect(naruto.chapters.last.id, before.chapters.last.id);
+      expect(naruto.chapters.map((item) => item.id).toSet(), hasLength(3));
+      for (final chapter in records.expand((item) => item.chapters)) {
+        final page = File.fromUri(Uri.parse(chapter.pages.single));
+        expect(await page.readAsString(), chapter.title);
+      }
+      for (final chapter in naruto.chapters) {
+        expect(
+          p.isWithin(
+            naruto.directory,
+            File.fromUri(Uri.parse(chapter.pages.single)).path,
+          ),
+          isTrue,
+        );
+      }
+    });
+
+    test('repetir la importación no cambia nada', () async {
+      const chapters = ['Naruto 1', 'Naruto 2', 'Uzumaki'];
+      await import(chapters);
+      final (summary, folder) = await import(chapters);
+      expect((summary.chapters, summary.duplicates), (0, 3));
+      expect(await folder.exists(), isFalse);
+      final records = await stored();
+      expect(records, hasLength(2));
+      for (final chapter in records.expand((item) => item.chapters)) {
+        final page = File.fromUri(Uri.parse(chapter.pages.single));
+        expect(await page.exists(), isTrue);
+      }
+    });
+
+    test('no une archivos cuyo nombre no indica la obra', () async {
+      await import(['Capitulo 01']);
+      await import(['Capitulo 01']);
+      expect(await stored(), hasLength(2));
+    });
   });
 }
