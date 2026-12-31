@@ -5,10 +5,10 @@ import 'package:go_router/go_router.dart';
 import '../../core/utils/api_exception.dart';
 import '../../data/models/local_manga.dart';
 import '../../data/repositories/local_library_store.dart';
-import '../providers/app_providers.dart';
 import '../providers/local_library_provider.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/liquid_glass.dart';
+import '../widgets/offline_mode_switch.dart';
 import '../widgets/state_views.dart';
 
 class LocalLibraryScreen extends ConsumerStatefulWidget {
@@ -63,7 +63,11 @@ class _LocalLibraryScreenState extends ConsumerState<LocalLibraryScreen> {
           const LinearProgressIndicator(minHeight: 3),
         ],
         const SizedBox(height: 12),
-        const _OfflineModeSwitch(),
+        const GlassSurface(
+          borderRadius: BorderRadius.all(Radius.circular(24)),
+          blurSigma: 0,
+          child: OfflineModeSwitch(),
+        ),
         const SizedBox(height: 18),
         if (items.isEmpty)
           const AppEmptyView(
@@ -148,30 +152,6 @@ class _LocalLibraryScreenState extends ConsumerState<LocalLibraryScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Manga importado eliminado.')));
-  }
-}
-
-class _OfflineModeSwitch extends ConsumerWidget {
-  const _OfflineModeSwitch();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return GlassSurface(
-      borderRadius: const BorderRadius.all(Radius.circular(24)),
-      blurSigma: 0,
-      child: SwitchListTile(
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(24)),
-        ),
-        title: const Text('Modo sin internet'),
-        subtitle: const Text(
-          'Muestra sólo tus mangas importados. Se activa solo cuando no hay '
-          'conexión.',
-        ),
-        value: ref.watch(settingsProvider.select((item) => item.offlineMode)),
-        onChanged: ref.read(settingsProvider.notifier).setOfflineMode,
-      ),
-    );
   }
 }
 

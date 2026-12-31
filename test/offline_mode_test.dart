@@ -88,12 +88,26 @@ void main() {
     expect(find.text('Disponible ahora'), findsNothing);
     expect(find.text('Disponibles sin internet'), findsOneWidget);
     expect(find.text('Naruto'), findsOneWidget);
-    expect(find.text('Desactivar'), findsNothing);
+    expect(find.textContaining('No hay conexión'), findsOneWidget);
 
     network.add(true);
     await tester.pump();
     await tester.pump();
     expect(find.text('Disponible ahora'), findsOneWidget);
+  });
+
+  testWidgets('el interruptor de Inicio activa y desactiva el modo', (
+    tester,
+  ) async {
+    await show(tester, const HomeScreen());
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(find.text('Naruto'), findsOneWidget);
+    expect(container.read(settingsProvider).offlineMode, isTrue);
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(find.text('Naruto'), findsNothing);
   });
 
   testWidgets('Explorar ofrece los mangas importados', (tester) async {

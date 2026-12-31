@@ -13,6 +13,7 @@ import '../widgets/cover_image.dart';
 import '../widgets/liquid_glass.dart';
 import '../widgets/manga_card.dart';
 import '../widgets/new_chapter_badge.dart';
+import '../widgets/offline_mode_switch.dart';
 import '../widgets/state_views.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -129,16 +130,18 @@ class HomeScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.only(bottom: 128),
           children: [
-            if (offline)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: _OfflineBanner(
-                  onDisable: settings.offlineMode
-                      ? () => ref
-                            .read(settingsProvider.notifier)
-                            .setOfflineMode(false)
-                      : null,
-                ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: GlassSurface(
+                borderRadius: BorderRadius.all(Radius.circular(24)),
+                blurSigma: 0,
+                child: OfflineModeSwitch(),
+              ),
+            ),
+            if (offline && !settings.offlineMode)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: _NoConnectionBanner(),
               ),
             if (updates.isNotEmpty)
               Padding(
@@ -295,11 +298,8 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-class _OfflineBanner extends StatelessWidget {
-  const _OfflineBanner({this.onDisable});
-
-  /// `null` cuando el modo se debe a la falta de conexión.
-  final VoidCallback? onDisable;
+class _NoConnectionBanner extends StatelessWidget {
+  const _NoConnectionBanner();
 
   @override
   Widget build(BuildContext context) {
@@ -315,15 +315,9 @@ class _OfflineBanner extends StatelessWidget {
             size: 20,
           ),
           const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              onDisable == null
-                  ? 'No hay conexión. Puedes leer tus mangas importados.'
-                  : 'Modo sin internet activado.',
-            ),
+          const Expanded(
+            child: Text('No hay conexión. Puedes leer tus mangas importados.'),
           ),
-          if (onDisable != null)
-            TextButton(onPressed: onDisable, child: const Text('Desactivar')),
         ],
       ),
     );

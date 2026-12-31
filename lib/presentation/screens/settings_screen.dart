@@ -8,6 +8,7 @@ import '../../data/models/user_settings.dart';
 import '../providers/app_providers.dart';
 import '../providers/local_library_provider.dart';
 import '../widgets/liquid_glass.dart';
+import '../widgets/offline_mode_switch.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -245,6 +246,7 @@ class SettingsScreen extends ConsumerWidget {
           _SettingsSection(
             title: 'Leer sin internet',
             children: [
+              const OfflineModeSwitch(),
               ListTile(
                 leading: const Icon(Icons.folder_open_outlined),
                 title: const Text('Mangas importados'),

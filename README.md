@@ -4,7 +4,7 @@ Lector de manga para Android con soporte para **extensiones Mihon/Tachiyomi**,
 **biblioteca local offline** (carpetas, PDF y CBZ) y metadatos de **AniList**,
 **Jikan (MyAnimeList)** y **MangaUpdates**.
 
-- **Versión:** `1.2.24+25`
+- **Versión:** `1.2.25+26`
 - **Plataforma:** Android (Flutter)
 - **Paquete:** `com.yomu.yomu`
 - **Interfaz:** tema oscuro verde con acabados *liquid glass*
@@ -42,7 +42,7 @@ Lector de manga para Android con soporte para **extensiones Mihon/Tachiyomi**,
 - Si el manga ya estaba importado, se agregan sólo los capítulos que falten y
   se conserva el progreso de lectura.
 - **Modo sin internet**: muestra sólo los mangas importados. Se activa solo al
-  perder la conexión, o a mano desde **Leer sin internet**.
+  perder la conexión, o a mano con el interruptor de Inicio o Ajustes.
 - Detección automática de portada, capítulos y páginas.
 - Funciona **sin conexión**.
 - Eliminación de mangas importados y su almacenamiento.
@@ -94,7 +94,7 @@ Salida:
 build/app/outputs/flutter-apk/app-release.apk
 ```
 
-También se deja una copia en la raíz del proyecto como `Yomu-1.2.24.apk`.
+También se deja una copia en la raíz del proyecto como `Yomu-1.2.25.apk`.
 
 ### Firma
 
