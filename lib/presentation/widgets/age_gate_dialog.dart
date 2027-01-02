@@ -14,8 +14,8 @@ Future<void> showAgeGateDialog(BuildContext context, WidgetRef ref) async {
         title: const Text('Contenido para adultos'),
         content: const Text(
           'Yomu puede mostrar manga con clasificación erótica o pornográfica. '
-          'Confirma que eres mayor de 18 años para poder activar esas '
-          'clasificaciones manualmente en Ajustes.\n\n'
+          'Si confirmas que eres mayor de 18 años, se mostrarán todas las '
+          'clasificaciones. Puedes cambiarlo en Ajustes.\n\n'
           'Si eliges continuar en modo seguro, sólo se mostrará contenido '
           'seguro y sugerente.',
         ),

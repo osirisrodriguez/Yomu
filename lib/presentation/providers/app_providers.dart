@@ -63,9 +63,10 @@ class SettingsController extends Notifier<UserSettings> {
     await ref.read(settingsRepositoryProvider).save(settings);
   }
 
+  /// Confirmar la mayoría de edad abre de una vez todo el contenido +18.
   Future<void> completeAgeGate({required bool confirmed}) async {
     final ratings = confirmed
-        ? {...state.enabledRatings}
+        ? AppConstants.allContentRatings.toSet()
         : state.enabledRatings
               .where(AppConstants.nonAdultContentRatings.contains)
               .toSet();
@@ -74,7 +75,7 @@ class SettingsController extends Notifier<UserSettings> {
       state.copyWith(
         ageGateShown: true,
         ageConfirmed: confirmed,
-        adultSectionUnlocked: confirmed ? state.adultSectionUnlocked : false,
+        adultSectionUnlocked: confirmed,
         enabledRatings: ratings,
       ),
     );

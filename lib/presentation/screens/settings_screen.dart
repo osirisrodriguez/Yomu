@@ -155,8 +155,8 @@ class SettingsScreen extends ConsumerWidget {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 content: Text(
-                                  'Mayoría de edad confirmada. Ya puedes '
-                                  'activar contenido para adultos.',
+                                  'Mayoría de edad confirmada. Ya se muestra '
+                                  'el contenido para adultos.',
                                 ),
                               ),
                             );
